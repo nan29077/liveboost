@@ -40,16 +40,18 @@ const chapters = [
   },
 ];
 
-function ChapterPhoto({ image, first }: { image: string; first: boolean }) {
-  const attributes = { alt: "", fill: true, sizes: "(max-width: 700px) 100vw, (max-width: 1700px) 53vw, 830px" };
-  const { props: desktop } = getImageProps({ ...attributes, src: `/visuals/pastel/${image}.webp`, className: "chapter-photo", loading: first ? "eager" : "lazy", fetchPriority: first ? "high" : undefined });
-  const { props: mobile } = getImageProps({ ...attributes, src: `/visuals/pastel/mobile/${image}.webp` });
+function ChapterArtwork({ image, first }: { image: string; first: boolean }) {
+  const attributes = { alt: "", fill: true, loading: first ? "eager" : "lazy" } as const;
+  const { props: desktop } = getImageProps({ ...attributes, sizes: "min(100vw, 150dvh, 1536px)", src: `/visuals/pastel/${image}.webp` });
+  const { props: mobile } = getImageProps({ ...attributes, sizes: "min(100vw, 67dvh, 900px)", src: `/visuals/pastel/mobile/${image}.webp` });
 
-  return <picture className="chapter-picture">
-    <source media="(max-width: 700px)" srcSet={mobile.srcSet} sizes={mobile.sizes} />
-    {/* eslint-disable-next-line @next/next/no-img-element */}
-    <img {...desktop} />
-  </picture>;
+  return <div className="chapter-art" aria-hidden="true">
+    {["chapter-image", "chapter-backdrop"].map((layer) => <picture className={layer} key={layer}>
+      <source media="(max-width: 700px), (max-width: 1024px) and (orientation: portrait)" srcSet={mobile.srcSet} sizes={mobile.sizes} />
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img {...desktop} fetchPriority={first && layer === "chapter-image" ? "high" : undefined} />
+    </picture>)}
+  </div>;
 }
 
 function canScrollInside(target: EventTarget | null, direction: number) {
@@ -180,6 +182,7 @@ export function Landing() {
       {chapters.map((chapter, index) => {
         const Heading = index === 0 ? "h1" : "h2";
         return <section id={chapter.id} key={chapter.id} data-chapter={chapter.image} className="chapter" aria-labelledby={`title-${chapter.id}`}>
+          <ChapterArtwork image={chapter.image} first={index === 0} />
           <div className="chapter-inner">
             <div className="chapter-copy">
               <span className="chapter-label"><chapter.icon size={16} aria-hidden />{chapter.label}</span>
@@ -190,7 +193,6 @@ export function Landing() {
                 <Link className="button glass" href={chapter.moreHref}>{chapter.more}</Link>
               </div>
             </div>
-            <div className="chapter-visual"><ChapterPhoto image={chapter.image} first={index === 0} /></div>
           </div>
           {index < chapters.length - 1
             ? <a className="next-chapter" href={`#${chapters[index + 1].id}`}><ArrowDown size={17} aria-hidden />아래로 스크롤</a>

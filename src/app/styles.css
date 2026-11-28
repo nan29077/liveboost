@@ -14,7 +14,6 @@
 *, *::before, *::after { box-sizing: border-box; }
 html { scroll-behavior: smooth; }
 body { margin: 0; color: var(--ink); background: var(--canvas); }
-body:has(.landing) { background: #080f26; }
 a { color: inherit; text-decoration: none; }
 button, input, select, textarea { font: inherit; }
 button { cursor: pointer; }
@@ -43,28 +42,6 @@ h1, h2, p { margin: 0; }
 .subtle, .small-note { color: var(--muted); line-height: 1.65; }
 .small-note { margin-top: 1rem; font-size: .875rem; }
 .inline-link { color: #2549cb; font-weight: 750; text-decoration: underline; text-underline-offset: .2em; }
-
-/* Public guide */
-.landing { color: #fff; --primary: #345dff; --primary-hover: #2447d5; }
-.chapter { position: relative; isolation: isolate; scroll-snap-align: start; overflow: hidden; background: #080e25; }
-.chapter-photo { z-index: -2; object-fit: cover; object-position: 69% 47%; }
-.chapter::after { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(90deg, #070c20f5 0%, #080f24e6 22%, #080f24ad 43%, #080f242c 68%, #080f2416 100%), linear-gradient(0deg, #070c20c0, transparent 27%); }
-.chapter[data-chapter="hero"] .chapter-photo { object-position: 69% 44%; }
-.chapter[data-chapter="products"]::after { background: linear-gradient(90deg, #140b24f5, #140b24d9 30%, #140b2455 64%, #140b2418), linear-gradient(0deg, #100a1b99, transparent 27%); }
-.chapter[data-chapter="join"]::after { background: linear-gradient(90deg, #061a25f5, #071621de 32%, #061a2555 64%, #07162118), linear-gradient(0deg, #061823d0, transparent 28%); }
-.chapter-inner { width: min(100% - clamp(2.75rem, 13vw, 14rem), 1280px); margin-inline: auto; padding-block: 116px 100px; }
-.chapter-copy { max-width: 630px; }
-.chapter-label { display: inline-flex; align-items: center; gap: .5rem; padding: .45rem .72rem; border: 1px solid #a9bdff59; border-radius: 50px; background: #7197ff20; color: #e1e9ff; font-size: .86rem; font-weight: 700; }
-.chapter h1, .chapter h2 { margin: .95rem 0 1.2rem; font-size: clamp(2.5rem, 5.15vw, 5.25rem); font-weight: 850; line-height: 1.12; letter-spacing: -.086em; text-wrap: pretty; text-shadow: 0 5px 35px #030a1c70; }
-.chapter p { max-width: 32rem; color: #e6eafa; line-height: 1.8; font-size: clamp(1rem, 1.5vw, 1.18rem); word-break: keep-all; }
-.chapter-actions { display: flex; flex-wrap: wrap; gap: .65rem; margin-top: 1.85rem; }
-.chapter-actions .button { min-height: 52px; padding-inline: 1.35rem; }
-.chapter-nav { position: fixed; z-index: 11; top: 50%; right: clamp(.7rem, 2.6vw, 3rem); display: grid; gap: .08rem; transform: translateY(-50%); padding: .38rem .25rem; border-radius: 1rem; background: #050b21a8; border: 1px solid #ffffff28; }
-.chapter-nav a { display: grid; width: 24px; height: 24px; place-items: center; border-radius: 50%; }
-.chapter-nav a span { width: 7px; height: 7px; border-radius: 50%; background: #ffffff8f; }
-.chapter-nav a[aria-current] span { background: #fff; outline: 1px solid #b6c9ff; outline-offset: 3px; }
-.next-chapter { position: absolute; bottom: 1.3rem; left: 50%; translate: -50%; display: flex; align-items: center; gap: .4rem; border: 1px solid #ffffff42; border-radius: 3rem; padding: .49rem .72rem; font-size: .8rem; color: #e8efff; background: #09132886; white-space: nowrap; }
-.landing-footer { position: absolute; bottom: 1rem; left: clamp(1.4rem, 6.5vw, 7rem); right: clamp(2.6rem, 6.5vw, 7rem); display: flex; justify-content: space-between; gap: 1rem; font-size: .82rem; color: #c8d8eb; border-top: 1px solid #ffffff34; padding-top: .85rem; }
 
 /* Account entry */
 .auth-layout { display: grid; grid-template-columns: minmax(300px, 43%) 1fr; min-height: 100svh; background: #fff; }
@@ -212,12 +189,6 @@ summary { cursor: pointer; color: #2445b9; font-weight: 700; font-size: .9rem; }
   .workspace-sidebar a { padding-inline: .62rem; }
 }
 @media (max-width: 700px) {
-  .chapter-inner { width: auto; }
-  .chapter h1, .chapter h2 { font-size: clamp(2.25rem, 8.3vw, 3.65rem); letter-spacing: -.075em; }
-  .chapter-nav { right: .42rem; }
-  .chapter-nav a { width: 20px; height: 22px; }
-  .chapter-actions { margin-top: 1.2rem; }
-  .chapter-actions .button { min-height: 46px; padding-inline: .82rem; font-size: .86rem; }
   .cards-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .form-columns { grid-template-columns: 1fr; }
   .workspace-header > span { display: none; }

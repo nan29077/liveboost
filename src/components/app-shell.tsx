@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { House, LogIn, LogOut, Menu, X, type LucideIcon } from "lucide-react";
 import { Brand } from "./brand";
+import { Avatar } from "./avatar";
 
 export type NavItem = { href: string; name: string; icon: LucideIcon; badge?: number; mobile?: boolean; short?: string };
 export type NavGroup = { title: string; items: NavItem[] };
@@ -12,7 +13,7 @@ type Props = {
   area: string;
   current: string;
   groups: NavGroup[];
-  user: { name: string; email: string; roleLabel: string; demo: boolean } | null;
+  user: { name: string; email: string; roleLabel: string; demo: boolean; avatar?: number; profileHref?: string } | null;
   headerExtra?: React.ReactNode;
   onSignOut: () => void;
   busy: boolean;
@@ -35,7 +36,7 @@ export function AppShell({ area, current, groups, user, headerExtra, onSignOut, 
   const sidebar = <>
     <div className="side-brand"><Brand /><span className="side-area">{area}</span></div>
     {user && <div className="side-user">
-      <span className="avatar" aria-hidden>{user.name.slice(0, 1)}</span>
+      {user.avatar ? <Avatar id={user.avatar} /> : <span className="avatar" aria-hidden>{user.name.slice(0, 1)}</span>}
       <div><strong>{user.name}</strong><span>{user.roleLabel}{user.demo ? " · 테스트" : ""}</span></div>
     </div>}
     <nav className="side-nav" aria-label={`${area} 메뉴`}>
@@ -55,6 +56,8 @@ export function AppShell({ area, current, groups, user, headerExtra, onSignOut, 
     </div>
   </>;
 
+  const profile = user?.avatar && user.profileHref ? <Link className="shell-profile" href={user.profileHref} aria-label="내 프로필"><Avatar id={user.avatar} size={34} /></Link> : null;
+
   return <div className={`app-shell${tabs.length ? " has-tabs" : ""}`}>
     <a className="skip" href="#main-content">본문으로 이동</a>
     <aside className="app-sidebar">{sidebar}</aside>
@@ -62,7 +65,7 @@ export function AppShell({ area, current, groups, user, headerExtra, onSignOut, 
     <header className="mobile-bar">
       <button type="button" className="icon-button" aria-label="메뉴 열기" aria-expanded={open} onClick={() => setOpen(true)}><Menu size={22} /></button>
       <Brand />
-      <div className="mobile-bar-extra">{headerExtra}</div>
+      <div className="mobile-bar-extra">{headerExtra}{profile}</div>
     </header>
     {open && <div className="drawer-backdrop" onClick={() => setOpen(false)} aria-hidden />}
     <aside className={`app-drawer${open ? " open" : ""}`} aria-hidden={!open} inert={!open}>
@@ -71,7 +74,7 @@ export function AppShell({ area, current, groups, user, headerExtra, onSignOut, 
     </aside>
 
     <div className="app-body">
-      {headerExtra && <div className="desktop-bar">{headerExtra}</div>}
+      {(headerExtra || profile) && <div className="desktop-bar">{headerExtra}{profile}</div>}
       <main className="app-main" id="main-content">{children}</main>
     </div>
 

@@ -6,15 +6,18 @@ import { Radio } from "lucide-react";
 import { platforms } from "@/lib/catalog";
 import type { Channel, Workspace } from "@/lib/workspace";
 import { PlatformOptions } from "./account";
+import { Avatar, AvatarPicker } from "./avatar";
 import { Empty, Heading, type Update } from "./ui";
 
 export function SellerProfile({ user, busy, update }: { user: NonNullable<Workspace["user"]>; busy: boolean; update: Update }) {
   const [selected, setSelected] = useState(user.platforms);
+  const [avatar, setAvatar] = useState(user.avatar ?? 1);
+  const agency = user.role === "agency";
 
   async function saveProfile(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const fields = Object.fromEntries(new FormData(event.currentTarget));
-    await update({ ...fields, action: "updateProfile", platforms: selected }, { success: "셀러 정보를 저장했어요." });
+    await update({ ...fields, action: "updateProfile", platforms: selected, avatar }, { success: "프로필을 저장했어요." });
   }
 
   async function changePassword(event: FormEvent<HTMLFormElement>) {
@@ -24,19 +27,21 @@ export function SellerProfile({ user, busy, update }: { user: NonNullable<Worksp
   }
 
   return <>
-    <Heading title="내 정보" description="셀러 이름, 방송 플랫폼, 로그인 비밀번호를 관리하세요.">
-      <Link className="button soft" href="/channels">내 방송 채널 관리</Link>
+    <Heading title="내 정보" description={agency ? "에이전시 이름, 프로필 캐릭터와 비밀번호를 관리하세요." : "셀러 이름, 프로필 캐릭터, 방송 플랫폼과 비밀번호를 관리하세요."}>
+      {!agency && <Link className="button soft" href="/channels">내 방송 채널 관리</Link>}
     </Heading>
     <div className="dash-grid">
       <form className="card panel wide stack" onSubmit={saveProfile}>
-        <h2>셀러 프로필</h2>
+        <div className="panel-head"><h2>{agency ? "에이전시 프로필" : "셀러 프로필"}</h2><Avatar id={avatar} size={56} /></div>
         <dl className="receipt">
           <div><dt>이메일</dt><dd>{user.email}</dd></div>
-          <div><dt>계정 유형</dt><dd>라이브셀러{user.demo ? " (테스트 계정)" : ""}</dd></div>
+          <div><dt>계정 유형</dt><dd>{agency ? "에이전시" : "라이브셀러"}{user.demo ? " (테스트 계정)" : ""}</dd></div>
+          {user.agencyName && <div><dt>소속 에이전시</dt><dd>{user.agencyName}</dd></div>}
         </dl>
-        <label>셀러 이름<input name="name" defaultValue={user.name} autoComplete="organization" maxLength={80} required /></label>
-        <PlatformOptions selected={selected} onChange={setSelected} otherPlatform={user.otherPlatform} />
-        <button className="button primary" disabled={busy || selected.length === 0}>프로필 저장</button>
+        <label>{agency ? "에이전시 이름" : "셀러 이름"}<input name="name" defaultValue={user.name} autoComplete="organization" maxLength={80} required /></label>
+        <AvatarPicker value={avatar} onChange={setAvatar} />
+        {!agency && <PlatformOptions selected={selected} onChange={setSelected} otherPlatform={user.otherPlatform} />}
+        <button className="button primary" disabled={busy || (!agency && selected.length === 0)}>프로필 저장</button>
       </form>
       {!user.demo && <form className="card panel stack" onSubmit={changePassword}>
         <h2>비밀번호 변경</h2>

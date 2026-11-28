@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 import { handleWebhook } from "@/lib/billing";
-import { json } from "@/lib/http";
+import { json, localRequest } from "@/lib/http";
 import { gateway } from "@/lib/payments";
 
 // PG 웹훅 수신 경로. 실제 PG 관리자 화면에 이 주소(https://도메인/api/payments/webhook)를 등록한다.
@@ -9,9 +9,11 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function POST(request: NextRequest) {
+  const provider = gateway();
+  if (provider.testMode && !localRequest(request)) return json({ error: "test mode requires localhost" }, 403);
   const raw = await request.text();
   if (raw.length > 20000) return json({ error: "too large" }, 413);
-  const event = gateway().parseWebhook(raw, request.headers);
+  const event = provider.parseWebhook(raw, request.headers);
   if (!event) return json({ error: "invalid signature" }, 401);
   try {
     return json(handleWebhook(event));

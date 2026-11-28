@@ -126,6 +126,38 @@ const migrations: string[] = [
   `,
   // 5: 셀러에게 공개되는 환불 반려 사유
   `ALTER TABLE payments ADD COLUMN refundResponse TEXT NOT NULL DEFAULT '';`,
+  // 6: 에이전시, 프로필 캐릭터와 광고 과금 당시의 단가
+  `
+  ALTER TABLE sellers ADD COLUMN role TEXT NOT NULL DEFAULT 'seller' CHECK (role IN ('seller','agency'));
+  ALTER TABLE sellers ADD COLUMN agencyId TEXT REFERENCES sellers(id);
+  ALTER TABLE sellers ADD COLUMN agencyCode TEXT;
+  ALTER TABLE sellers ADD COLUMN inviteKey TEXT;
+  ALTER TABLE sellers ADD COLUMN avatar INTEGER NOT NULL DEFAULT 1 CHECK (avatar BETWEEN 1 AND 30);
+  UPDATE sellers SET avatar=1+abs(random()%30);
+  CREATE UNIQUE INDEX members_agency_code ON sellers(agencyCode);
+  CREATE UNIQUE INDEX members_invite_key ON sellers(inviteKey);
+  CREATE INDEX members_agency ON sellers(agencyId);
+  ALTER TABLE campaigns ADD COLUMN payerId TEXT REFERENCES sellers(id);
+  ALTER TABLE campaigns ADD COLUMN offerId TEXT;
+  ALTER TABLE campaigns ADD COLUMN quantity INTEGER NOT NULL DEFAULT 1 CHECK (quantity > 0);
+  ALTER TABLE campaigns ADD COLUMN unitCost INTEGER;
+  ALTER TABLE campaigns ADD COLUMN sellerUnitPrice INTEGER;
+  ALTER TABLE campaigns ADD COLUMN payerUnitPrice INTEGER;
+  ALTER TABLE campaigns ADD COLUMN mediaProvider TEXT;
+  CREATE INDEX campaigns_payer ON campaigns(payerId,startsAt);
+  ALTER TABLE catalog_settings ADD COLUMN agencyPrice INTEGER;
+  ALTER TABLE catalog_settings ADD COLUMN minQuantity INTEGER NOT NULL DEFAULT 1;
+  ALTER TABLE catalog_settings ADD COLUMN maxQuantity INTEGER NOT NULL DEFAULT 1;
+  CREATE TABLE media_offer_terms (
+    offerId TEXT PRIMARY KEY, provider TEXT NOT NULL CHECK(provider IN ('buzzvil','adpopcorn','mock')),
+    unitCost INTEGER NOT NULL CHECK(unitCost >= 0), minQuantity INTEGER NOT NULL CHECK(minQuantity > 0),
+    maxQuantity INTEGER NOT NULL CHECK(maxQuantity >= minQuantity), updatedAt TEXT NOT NULL
+  );
+  CREATE TABLE seller_offer_prices (
+    sellerId TEXT NOT NULL REFERENCES sellers(id), offerId TEXT NOT NULL, price INTEGER NOT NULL CHECK(price > 0),
+    PRIMARY KEY(sellerId,offerId)
+  );
+  `,
 ];
 
 export function db() {

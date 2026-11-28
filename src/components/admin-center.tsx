@@ -14,6 +14,8 @@ import {
   type AdminData, type AdminTab, type Campaign, type LedgerType, type Payment, type SellerSummary, type Status,
 } from "@/lib/workspace";
 import { AppShell, type NavGroup } from "./app-shell";
+import { AdminMember, Agencies, MemberTabs } from "./admin-members";
+import { Avatar } from "./avatar";
 import { InquiryAdmin, WebsiteSettings } from "./admin-service";
 import { CampaignHistory } from "./campaign-details";
 import { Bars, dateTime, Empty, fullDate, Heading, krw, Notices, shortWon, Stat, type Update, useWorkspace } from "./ui";
@@ -25,7 +27,7 @@ function adminNav(data: AdminData | null): NavGroup[] {
       { href: "/admin/campaigns", name: "광고 검수 · 집행", short: "검수", icon: ClipboardCheck, badge: data?.stats.pendingReview || undefined, mobile: true },
     ] },
     { title: "셀러 · 정산", items: [
-      { href: "/admin/sellers", name: "셀러 관리", short: "셀러", icon: Users, mobile: true },
+      { href: "/admin/sellers", name: "회원 관리", short: "회원", icon: Users, mobile: true },
       { href: "/admin/payments", name: "결제 · 환불", short: "결제", icon: CreditCard, badge: data?.stats.refundRequests || undefined, mobile: true },
       { href: "/admin/ledger", name: "충전금 원장", icon: BookOpenCheck },
     ] },
@@ -138,9 +140,9 @@ function AdminCampaign({ campaign, busy, update }: { campaign: Campaign; busy: b
       <span className="badge-row"><span className={`status ${campaign.status}`}>{statusLabel[campaign.status]}</span>
         {campaign.billing !== "none" && <span className={`status bill-${campaign.billing}`}>{billingLabel[campaign.billing]}</span>}</span>
       <h2>{campaign.title}</h2>
-      <p>{campaign.sellerName} · {campaign.platform} · {fullDate(campaign.startsAt)}</p>
+      <p>{campaign.sellerName}{campaign.agencyName && ` · ${campaign.agencyName}`} · {campaign.platform} · {fullDate(campaign.startsAt)}</p>
     </div><div className="campaign-product"><strong>{campaign.offerName}</strong>
-      <p>{campaign.slots ? `슬롯 ${campaign.slots}개` : campaign.price === null ? "견적 필요" : won(campaign.price)}</p></div></div>
+      <p>{campaign.slots ? `슬롯 ${campaign.slots}개` : campaign.price === null ? "견적 필요" : won(campaign.price)}{(campaign.quantity ?? 1) > 1 && ` · ${number(campaign.quantity!)}개`}</p></div></div>
     <details><summary>신청 상세</summary><div className="campaign-details">
       <a className="inline-link" href={campaign.channelUrl} target="_blank" rel="noreferrer">{campaign.channelUrl}</a>
       {campaign.creativeUrl && <a className="inline-link" href={campaign.creativeUrl} target="_blank" rel="noreferrer">광고 소재 열기</a>}
@@ -162,8 +164,8 @@ function AdminCampaign({ campaign, busy, update }: { campaign: Campaign; busy: b
     </div>
     {pending && <form className="summary-box stack" onSubmit={submit}>
       <strong>{pending[1]}할까요?</strong>
-      {pending[0] === "live" && campaign.billing === "held" && <span>셀러 예치금 {krw(campaign.chargedAmount)}이 광고비로 확정 차감돼요.</span>}
-      {needsMemo && campaign.billing === "held" && <span>예치금 {krw(campaign.chargedAmount)}이 셀러 충전금으로 반환돼요.</span>}
+      {pending[0] === "live" && campaign.billing === "held" && <span>{campaign.payerId ? "에이전시" : "셀러"} 예치금 {krw(campaign.chargedAmount)}이 광고비로 확정 차감돼요.</span>}
+      {needsMemo && campaign.billing === "held" && <span>예치금 {krw(campaign.chargedAmount)}이 {campaign.payerId ? "에이전시" : "셀러"} 충전금으로 반환돼요.</span>}
       {needsPrice && <label>견적 광고비 (원)<input name="price" type="number" min={1000} max={100000000} step={1} required placeholder="예: 300000" /></label>}
       <label>{needsMemo ? "사유 (셀러에게 표시)" : "관리자 메모 (선택)"}<input name="memo" maxLength={300} required={needsMemo} /></label>
       <div className="button-row"><button className="button primary compact" disabled={busy}>확인</button><button type="button" className="button outline compact" onClick={() => setPending(null)}>돌아가기</button></div>
@@ -224,15 +226,19 @@ function SellerRow({ seller, busy, update }: { seller: SellerSummary; busy: bool
   }
   return <>
     <tr>
-      <td data-label="셀러"><b>{seller.name}</b>{seller.demo && <span className="status">테스트</span>}
-        {seller.suspendedAt && <span className="status rejected">이용 제한</span>}<small className="block">{seller.email}</small></td>
+      <td data-label="셀러"><div className="member-title"><Avatar id={seller.avatar} size={32} /><div>
+        <Link className="inline-link" href={`/admin/sellers/${seller.id}`}>{seller.name}</Link>
+        {seller.demo && <span className="status">테스트</span>}{seller.suspendedAt && <span className="status rejected">이용 제한</span>}
+        <small className="block">{seller.email}</small><small className="block">{seller.agencyName ?? "직접 가입"}</small>
+      </div></div></td>
       <td data-label="플랫폼"><small>{seller.platforms.slice(0, 3).join(", ")}{seller.platforms.length > 3 ? ` 외 ${seller.platforms.length - 3}` : ""}</small></td>
       <td data-label="충전금"><b>{krw(seller.balance)}</b><small className="block">예치 {krw(seller.held)}</small></td>
       <td data-label="누적 충전 · 소진">{krw(seller.charged)}<small className="block">소진 {krw(seller.spent)}</small></td>
       <td data-label="광고"><Link className="inline-link" href={`/admin/campaigns?seller=${seller.id}`}>{seller.activeCampaigns}/{seller.campaigns}건</Link><small className="block">{seller.membership ?? "멤버십 없음"}</small></td>
       <td data-label="가입일">{seller.createdAt ? dateTime(seller.createdAt) : "—"}</td>
       <td data-label="관리"><div className="button-row">
-        <button className="button soft compact" aria-expanded={open === "wallet"} onClick={() => setOpen(open === "wallet" ? null : "wallet")}>충전금 조정</button>
+        {!seller.agencyId && <button className="button soft compact" aria-expanded={open === "wallet"} onClick={() => setOpen(open === "wallet" ? null : "wallet")}>충전금 조정</button>}
+        <Link className="button outline compact" href={`/admin/sellers/${seller.id}`}>상세 보기</Link>
         {!seller.demo && <button className="button outline compact" aria-expanded={open === "access"} onClick={() => setOpen(open === "access" ? null : "access")}>계정 관리</button>}
       </div></td>
     </tr>
@@ -266,10 +272,11 @@ function SellerRow({ seller, busy, update }: { seller: SellerSummary; busy: bool
 function Sellers({ data, busy, update }: { data: AdminData; busy: boolean; update: Update }) {
   const [query, setQuery] = useState("");
   const [access, setAccess] = useState("all");
-  const sellers = data.sellers.filter(({ name, email, platforms, suspendedAt }) =>
-    (access === "all" || (access === "limited" ? Boolean(suspendedAt) : !suspendedAt)) && matches(query.trim(), name, email, platforms.join(" ")));
+  const sellers = data.sellers.filter(({ name, email, platforms, suspendedAt, agencyName }) =>
+    (access === "all" || (access === "limited" ? Boolean(suspendedAt) : !suspendedAt)) && matches(query.trim(), name, email, platforms.join(" "), agencyName));
   return <>
     <Heading title="셀러 관리" description="셀러별 충전금, 광고 현황을 확인하고 보상·정정이 필요하면 충전금을 조정하세요." />
+    <MemberTabs agency={false} />
     <div className="toolbar">
       <label className="inline-select">계정 상태<select value={access} onChange={(event) => setAccess(event.target.value)}>
         <option value="all">전체 {data.sellers.length}명</option><option value="active">이용 중</option><option value="limited">이용 제한</option>
@@ -395,31 +402,61 @@ function Ledger({ data }: { data: AdminData }) {
 
 /* ---------------- 상품 · 연동 ---------------- */
 
-type ProductRow = CatalogSetting & { name: string; displayPrice: string; target: string };
+type ProductRow = CatalogSetting & { name: string; displayPrice: string; target: string; isPlan?: boolean };
 
 function ProductSettings({ item, busy, update }: { item: ProductRow; busy: boolean; update: Update }) {
   const [editing, setEditing] = useState(false);
+  const [provider, setProvider] = useState(item.media?.provider ?? "");
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const values = new FormData(event.currentTarget);
-    const price = item.price === null ? null : Number(values.get("price"));
-    if (await update({ action: "saveCatalog", id: item.id, enabled: values.get("enabled") === "yes", price },
+    const price = values.get("price") === "" ? null : Number(values.get("price"));
+    const optional = item.isPlan ? {} : {
+      agencyPrice: values.get("agencyPrice") === "" ? null : Number(values.get("agencyPrice")),
+      minQuantity: Number(values.get("minQuantity")), maxQuantity: Number(values.get("maxQuantity")),
+      media: provider ? { provider, unitCost: Number(values.get("unitCost")), minQuantity: Number(values.get("mediaMin")), maxQuantity: Number(values.get("mediaMax")) } : null,
+    };
+    if (await update({ action: "saveCatalog", id: item.id, enabled: values.get("enabled") === "yes", price, ...optional },
       { success: `${item.name} 판매 설정을 저장했어요.` })) setEditing(false);
   }
 
   return <>
     <tr>
       <td data-label="상품"><b>{item.name}</b></td>
-      <td data-label="판매가">{item.displayPrice}</td>
-      <td data-label="클릭 목표">{item.target}</td>
+      <td data-label="판매가">{item.displayPrice}
+        {!item.isPlan && item.agencyPrice !== null && item.agencyPrice !== undefined && <>
+          <small className="block">에이전시 {won(item.agencyPrice)}</small>
+          {item.price !== null && <small className="block">수수료 {won(item.price - item.agencyPrice)} · {((item.price - item.agencyPrice) / item.price * 100).toFixed(2)}%</small>}
+        </>}
+        {item.media && <>
+          <small className="block">{item.media.provider} 원가 {won(item.media.unitCost)} · {item.media.minQuantity}~{item.media.maxQuantity}개</small>
+          {item.price !== null && <small className="block">직접 판매 차익 {won(item.price - item.media.unitCost)}</small>}
+          {item.agencyPrice !== null && item.agencyPrice !== undefined && <small className="block">에이전시 공급 차익 {won(item.agencyPrice - item.media.unitCost)}</small>}
+        </>}</td>
+      <td data-label="수량 · 클릭">{item.target}{!item.isPlan && <small className="block">신청 범위 {item.minQuantity}~{item.maxQuantity}개</small>}</td>
       <td data-label="판매 상태"><span className={`status ${item.enabled ? "approved" : "cancelled"}`}>{item.enabled ? "신청 가능" : "판매 중지"}</span></td>
       <td data-label="관리"><button className="button soft compact" aria-expanded={editing} onClick={() => setEditing(!editing)}>판매 설정</button></td>
     </tr>
     {editing && <tr className="expand-row"><td colSpan={5}>
-      <form className="adjust-form" onSubmit={save}>
-        <label>판매 상태<select name="enabled" defaultValue={item.enabled ? "yes" : "no"}><option value="yes">신청 가능</option><option value="no">판매 중지</option></select></label>
-        {item.price !== null && <label>표시 가격 (원)<input name="price" type="number" min={1000} max={100000000} step={1} defaultValue={item.price} required /></label>}
-        <button className="button primary compact" disabled={busy}>판매 설정 저장</button>
+      <form className="stack" onSubmit={save}>
+        <div className="field-pair"><label>판매 상태<select name="enabled" defaultValue={item.enabled ? "yes" : "no"}><option value="yes">신청 가능</option><option value="no">판매 중지</option></select></label>
+          <label>{item.isPlan ? "멤버십 판매가" : "셀러 공통 판매 단가"} (원)<input name="price" type="number" min={1} max={100000000} step={1} defaultValue={item.price ?? ""} required={item.isPlan} placeholder="비우면 개별 견적" /></label></div>
+        {!item.isPlan && <>
+          <div className="field-pair"><label>에이전시 공급 단가 (원)<input type="number" name="agencyPrice" min={1} max={100000000} defaultValue={item.agencyPrice ?? ""} placeholder="비우면 대리 신청 중지" /></label>
+            <label>매체<select value={provider} onChange={(event) => setProvider(event.target.value as typeof provider)}>
+              <option value="">연동 원가 없음</option><option value="mock">모의 매체</option><option value="buzzvil">버즈빌</option><option value="adpopcorn">애드팝콘</option>
+            </select></label></div>
+          <div className="field-pair"><label>판매 최소 수량<input type="number" name="minQuantity" min={1} max={1000000} defaultValue={item.configuredMin ?? 1} required /></label>
+            <label>판매 최대 수량<input type="number" name="maxQuantity" min={1} max={1000000} defaultValue={item.configuredMax ?? 1} required /></label></div>
+          {provider && <fieldset className="stack" key={`${provider}:${item.media?.unitCost}:${item.media?.minQuantity}:${item.media?.maxQuantity}`}>
+            <legend>매체 원가와 수량 범위</legend>
+            <label>매체 원 단가<input type="number" name="unitCost" min={0} max={100000000} defaultValue={item.media?.unitCost ?? ""} required /></label>
+            <div className="field-pair"><label>매체 최소 수량<input type="number" name="mediaMin" min={1} max={1000000} defaultValue={item.media?.minQuantity ?? 1} required /></label>
+              <label>매체 최대 수량<input type="number" name="mediaMax" min={1} max={1000000} defaultValue={item.media?.maxQuantity ?? 1} required /></label></div>
+            {provider !== "mock" && <button type="button" className="button soft compact" disabled={busy} onClick={() => void update({ action: "syncMediaTerms", id: item.id, provider }, { success: "매체 원가와 수량을 가져왔어요." })}>매체 API에서 조건 가져오기</button>}
+          </fieldset>}
+        </>}
+        <div className="button-row"><button className="button primary compact" disabled={busy}>판매 설정 저장</button></div>
       </form>
     </td></tr>}
   </>;
@@ -427,14 +464,15 @@ function ProductSettings({ item, busy, update }: { item: ProductRow; busy: boole
 
 function Products({ settings, busy, update }: { settings: CatalogSetting[]; busy: boolean; update: Update }) {
   const catalog = currentCatalog(settings, true);
+  const byId = new Map(settings.map((setting) => [setting.id, setting]));
   const offerRow = (offer: typeof catalog.offers[number]): ProductRow => ({
-    ...offer, displayPrice: offerPrice(offer), target: offer.clicks ? `${number(offer.clicks)}회` : "—",
+    ...offer, ...byId.get(offer.id), displayPrice: offerPrice(offer), target: offer.clicks ? `${number(offer.clicks)}회` : "—",
   });
   const groups = [
     { title: "개별 광고", items: catalog.offers.map(offerRow) },
     { title: "방송 패키지", items: catalog.packages.map(offerRow) },
     { title: "월정액 슬롯", items: catalog.plans.map((plan) => ({
-      ...plan, displayPrice: `${won(plan.price)} / 30일`, target: `${number(plan.slots * clickTargetPerSlot)}회 · ${plan.slots}슬롯`,
+      ...plan, isPlan: true, displayPrice: `${won(plan.price)} / 30일`, target: `${number(plan.slots * clickTargetPerSlot)}회 · ${plan.slots}슬롯`,
     })) },
   ];
   return <>
@@ -442,7 +480,7 @@ function Products({ settings, busy, update }: { settings: CatalogSetting[]; busy
     <div className="stack">{groups.map(({ title, items }) => <section className="stack" key={title}>
       <h2>{title}</h2>
       <div className="table-wrap card"><table className="data-table">
-        <thead><tr><th>상품</th><th>판매가</th><th>클릭 목표</th><th>판매 상태</th><th>관리</th></tr></thead>
+        <thead><tr><th>상품</th><th>판매가</th><th>수량 · 클릭</th><th>판매 상태</th><th>관리</th></tr></thead>
         <tbody>{items.map((item) => <ProductSettings key={item.id} item={item} busy={busy} update={update} />)}</tbody>
       </table></div>
     </section>)}</div>
@@ -494,22 +532,25 @@ function Integrations({ data }: { data: AdminData }) {
 
 /* ---------------- 관리자 센터 ---------------- */
 
-export function AdminCenter({ tab, filter, sellerId }: { tab: AdminTab; filter?: string; sellerId?: string }) {
+export function AdminCenter({ tab, filter, sellerId, memberId }: { tab: AdminTab; filter?: string; sellerId?: string; memberId?: string }) {
   const { workspace, loading, busy, error, notice, update } = useWorkspace();
   const router = useRouter();
   const data = workspace.admin;
   const groups = useMemo(() => adminNav(data), [data]);
   const user = workspace.user;
-  const current = tab === "overview" ? "/admin" : `/admin/${tab}`;
+  const current = tab === "overview" ? "/admin" : tab === "agencies" ? "/admin/sellers" : `/admin/${tab}`;
+  const member = memberId && (tab === "agencies" ? data?.agencies : data?.sellers)?.find(({ id }) => id === memberId);
 
   let content: React.ReactNode;
   if (loading) content = <p className="loading" role="status">불러오는 중…</p>;
   else if (user?.role !== "admin" || !data) content = <Empty icon={ShieldCheck} title="최고관리자 계정으로 로그인하세요">
     <div className="button-row"><Link href={`/login?next=${encodeURIComponent(current)}`} className="button primary">로그인</Link></div></Empty>;
+  else if (memberId) content = member ? <AdminMember key={memberId} member={member} busy={busy} update={update} /> : <Empty icon={Users} title="회원을 찾을 수 없어요" />;
   else content = <>
     {tab === "overview" && <Overview data={data} />}
     {tab === "campaigns" && <Campaigns key={`${filter ?? ""}:${sellerId ?? ""}`} data={data} busy={busy} update={update} initialFilter={filter} sellerId={sellerId} />}
     {tab === "sellers" && <Sellers data={data} busy={busy} update={update} />}
+    {tab === "agencies" && <Agencies agencies={data.agencies} />}
     {tab === "payments" && <Payments key={filter} data={data} busy={busy} update={update} initialFilter={filter} />}
     {tab === "ledger" && <Ledger data={data} />}
     {tab === "products" && <Products settings={workspace.catalog} busy={busy} update={update} />}

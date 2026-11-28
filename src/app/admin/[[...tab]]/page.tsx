@@ -10,7 +10,7 @@ export default async function AdminPage({ params, searchParams }: {
 }) {
   const { tab } = await params;
   const current = tab?.[0] ?? "overview";
-  if ((tab && tab.length > 1) || !adminTabs.includes(current as AdminTab)) notFound();
+  if (!adminTabs.includes(current as AdminTab) || (tab && (tab.length > 2 || (tab.length === 2 && current !== "sellers" && current !== "agencies")))) notFound();
   const { filter, seller } = await searchParams;
-  return <AdminCenter tab={current as AdminTab} filter={typeof filter === "string" ? filter : undefined} sellerId={typeof seller === "string" ? seller : undefined} />;
+  return <AdminCenter tab={current as AdminTab} filter={typeof filter === "string" ? filter : undefined} sellerId={typeof seller === "string" ? seller : undefined} memberId={tab?.[1]} />;
 }

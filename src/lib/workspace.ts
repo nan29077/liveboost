@@ -2,12 +2,14 @@ import type { CatalogSetting } from "./catalog";
 
 export type Status = "requested" | "approved" | "scheduled" | "live" | "completed" | "rejected" | "cancelled";
 export type Billing = "none" | "unpaid" | "held" | "captured" | "released";
-export type Role = "seller" | "admin";
+export type Role = "seller" | "agency" | "admin";
 
 export const sections = ["dashboard", "wallet", "catalog", "membership", "apply", "schedule", "calculator", "profile", "channels"] as const;
 export type Section = typeof sections[number];
-export const adminTabs = ["overview", "campaigns", "sellers", "payments", "ledger", "products", "integrations", "site", "inquiries"] as const;
+export const adminTabs = ["overview", "campaigns", "sellers", "agencies", "payments", "ledger", "products", "integrations", "site", "inquiries"] as const;
 export type AdminTab = typeof adminTabs[number];
+export const agencyTabs = ["overview", "sellers", "apply", "campaigns", "wallet", "profile"] as const;
+export type AgencyTab = typeof agencyTabs[number];
 
 export type Campaign = {
   id: string;
@@ -34,6 +36,13 @@ export type Campaign = {
   sellerName?: string;
   ownerId?: string;
   history: CampaignHistory[];
+  quantity?: number;
+  sellerUnitPrice?: number | null;
+  payerUnitPrice?: number | null;
+  unitCost?: number | null;
+  mediaProvider?: string | null;
+  agencyName?: string | null;
+  payerId?: string | null;
 };
 
 export type CampaignHistory = {
@@ -100,7 +109,19 @@ export type SellerSummary = {
   demo: boolean;
   suspendedAt: string | null;
   accessHistory: SellerStatusEvent[];
+  avatar: number;
+  agencyId: string | null;
+  agencyName: string | null;
+  prices: Record<string, number>;
 };
+
+export type AgencySummary = {
+  id: string; name: string; email: string; code: string; createdAt: string; avatar: number;
+  sellers: number; balance: number; held: number; charged: number; spent: number; campaigns: number;
+  activeCampaigns: number; grossCommission: number; suspendedAt: string | null; demo: boolean;
+};
+export type AgencySeller = { id: string; name: string; email: string; platforms: string[]; otherPlatform: string; avatar: number; suspendedAt: string | null; prices: Record<string, number> };
+export type AccountActivity = { campaigns: Campaign[]; wallet: Wallet; payments: Payment[]; ledger: LedgerEntry[] };
 
 export type AdminData = {
   stats: {
@@ -121,6 +142,7 @@ export type AdminData = {
   };
   daily: { date: string; charged: number; spent: number }[];
   sellers: SellerSummary[];
+  agencies: AgencySummary[];
   payments: Payment[];
   pendingPayments: Payment[];
   ledger: LedgerEntry[];
@@ -130,7 +152,7 @@ export type AdminData = {
 };
 
 export type Workspace = {
-  user: { role: Role; name: string; email: string; platforms: string[]; otherPlatform: string; demo: boolean } | null;
+  user: { role: Role; name: string; email: string; platforms: string[]; otherPlatform: string; demo: boolean; avatar?: number; agencyId?: string | null; agencyName?: string | null } | null;
   campaigns: Campaign[];
   channels: Channel[];
   catalog: CatalogSetting[];
@@ -139,11 +161,12 @@ export type Workspace = {
   payments: Payment[];
   ledger: LedgerEntry[];
   admin: AdminData | null;
+  agency: { code: string; inviteKey: string; sellers: AgencySeller[] } | null;
   testTools: boolean;
   checkoutAvailable: boolean;
 };
 
-export const emptyWorkspace: Workspace = { user: null, campaigns: [], channels: [], catalog: [], membership: null, wallet: null, payments: [], ledger: [], admin: null, testTools: false, checkoutAvailable: false };
+export const emptyWorkspace: Workspace = { user: null, campaigns: [], channels: [], catalog: [], membership: null, wallet: null, payments: [], ledger: [], admin: null, agency: null, testTools: false, checkoutAvailable: false };
 
 export function seoulDateTimeInput(iso: string) {
   return new Date(Date.parse(iso) + 9 * 3600000).toISOString().slice(0, 16);

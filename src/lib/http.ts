@@ -14,6 +14,16 @@ export function localRequest(request: NextRequest) {
   } catch { return false; }
 }
 
+export function siteRequest(request: NextRequest) {
+  if (localRequest(request)) return true;
+  const site = process.env.LIVEBOOST_SITE_URL;
+  if (!site || !URL.canParse(site)) return false;
+  const url = new URL(site);
+  if (url.protocol !== "https:" || request.headers.get("host") !== url.host) return false;
+  const origin = request.headers.get("origin");
+  return request.method === "GET" && origin === null ? true : origin === url.origin;
+}
+
 export function json(value: unknown, status = 200) {
   return NextResponse.json(value, { status, headers: { "Cache-Control": "no-store" } });
 }

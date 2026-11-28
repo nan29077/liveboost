@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createHmac, randomUUID, scryptSync } from "node:crypto";
 import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
+import { request as httpRequest } from "node:http";
 import net from "node:net";
 import { basename, dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -20,6 +21,24 @@ const service = "/api/service";
 const mock = "/api/mock-pg";
 const webhook = "/api/payments/webhook";
 
+function requestWithHost(base, host, origin, input, pathname = workspace) {
+  return new Promise((resolve, reject) => {
+    const outgoing = httpRequest(new URL(pathname, base), {
+      method: "POST", headers: { Host: host, Origin: origin, "Content-Type": "application/json" },
+    }, (response) => {
+      let body = "";
+      response.setEncoding("utf8").on("data", (chunk) => { body += chunk; });
+      response.on("end", () => {
+        try { resolve({ status: response.statusCode, headers: response.headers, body: JSON.parse(body) }); }
+        catch (error) { reject(error); }
+      });
+      response.on("error", reject);
+    });
+    outgoing.on("error", reject);
+    outgoing.end(JSON.stringify(input));
+  });
+}
+
 async function freePort() {
   const listener = net.createServer();
   await new Promise((resolve, reject) => listener.once("error", reject).listen(0, "127.0.0.1", resolve));
@@ -35,6 +54,7 @@ async function startApp(dataDir, testTools) {
     env: {
       ...process.env, LIVEBOOST_DATA_DIR: dataDir, LIVEBOOST_TEST_TOOLS: String(testTools),
       LIVEBOOST_ADMIN_EMAIL: adminEmail, LIVEBOOST_ADMIN_PASSWORD_HASH: adminPasswordHash, MOCK_PG_WEBHOOK_SECRET: webhookSecret, PAYMENT_PROVIDER: "mock",
+      LIVEBOOST_SITE_URL: "https://liveboost-verification.example.test",
     },
     windowsHide: true, stdio: ["ignore", "pipe", "pipe"],
   });
@@ -262,6 +282,116 @@ async function verify(app, dataDir) {
   console.log("오래된 결제와 동시 환불, 문의·사이트 관리, 제한·재개 및 데이터 보존 검증 통과");
 }
 
+async function verifyAgency(app) {
+  const admin = client(app.base);
+  const agency = client(app.base);
+  const foreignAgency = client(app.base);
+  const affiliate = client(app.base);
+  const direct = client(app.base);
+  const guest = client(app.base);
+  const memberFields = { name: "소속 셀러", platforms: ["그립 (Grip)"], password: randomUUID() };
+  const agencyFields = { action: "signUpAgency", name: "검증 에이전시", password: randomUUID() };
+  await admin.workspace(auth(adminEmail, adminPassword));
+  const created = await agency.workspace({ ...agencyFields, email: "agency-verification@example.test" }, 201);
+  const other = await foreignAgency.workspace({ ...agencyFields, email: "agency-other@example.test" }, 201);
+  assert.equal(created.user.role, "agency");
+  assert.ok(created.user.avatar >= 1 && created.user.avatar <= 30);
+  await agency.workspace({ action: "updateProfile", name: "수정한 에이전시", avatar: 30 });
+  assert.equal((await agency.workspace()).user.avatar, 30);
+  const invite = await guest.request(`/join/${created.agency.inviteKey}`);
+  assert.match(invite, /readonly/i);
+  assert.match(invite, new RegExp(created.agency.code));
+  const joined = await affiliate.workspace({
+    ...memberFields, action: "signUp", email: "invite-verification@example.test", inviteKey: created.agency.inviteKey, agencyCode: other.agency.code,
+  }, 201);
+  assert.equal(joined.user.agencyName, "수정한 에이전시");
+  assert.ok(joined.user.avatar >= 1 && joined.user.avatar <= 30);
+  await affiliate.workspace({ action: "updateProfile", ...memberFields, avatar: 21 });
+  assert.equal((await affiliate.workspace()).user.avatar, 21);
+  await affiliate.workspace({ action: "updateProfile", ...memberFields, avatar: 31 }, 400);
+  await agency.workspace({ ...memberFields, action: "agencyRegisterSeller", email: "agency-entered@example.test" });
+  const manual = client(app.base);
+  await manual.workspace({ ...memberFields, action: "signUp", agencyCode: created.agency.code.toLowerCase(), email: "agency-code@example.test" }, 201);
+  assert.equal((await agency.workspace()).agency.sellers.length, 3);
+  const directState = await direct.workspace({ ...memberFields, action: "signUp", agencyCode: "", email: "direct-pricing@example.test" }, 201);
+  assert.equal(directState.user.agencyId, null);
+  await guest.workspace({ ...memberFields, action: "signUp", inviteKey: "invalid", email: "invalid-invite@example.test" }, 400);
+  const publicHost = "liveboost-verification.example.test";
+  const publicSignup = { ...memberFields, action: "signUp", inviteKey: created.agency.inviteKey, email: "public-invite@example.test" };
+  assert.equal((await requestWithHost(app.base, publicHost, "https://unconfigured.example.test", publicSignup)).status, 403);
+  const publicAccount = await requestWithHost(app.base, publicHost, `https://${publicHost}`, publicSignup);
+  assert.equal(publicAccount.status, 201);
+  assert.equal(publicAccount.body.user.agencyName, "수정한 에이전시");
+  assert.match(publicAccount.headers["set-cookie"][0], /; Secure/i);
+  assert.equal((await requestWithHost(app.base, publicHost, `https://${publicHost}`, { action: "demo", role: "agency" })).status, 403);
+  assert.equal((await requestWithHost(app.base, publicHost, `https://${publicHost}`, {}, webhook)).status, 403);
+  await affiliate.workspace({ action: "createCharge", amount: 10000, method: "card" }, 403);
+  await affiliate.workspace({ ...draft(), offerId: "live" }, 403);
+  await affiliate.workspace({ action: "buyMembership", planId: "basic" }, 403);
+  assert.equal((await guest.workspace({ action: "demo", role: "agency" })).user.role, "agency");
+
+  const seller = (await agency.workspace()).agency.sellers.find(({ email }) => email === "invite-verification@example.test");
+  const id = "live";
+  const terms = { provider: "mock", unitCost: 100, minQuantity: 2, maxQuantity: 6 };
+  await admin.workspace({ action: "saveCatalog", id, price: 200, enabled: true, agencyPrice: 150, minQuantity: 1, maxQuantity: 9, media: terms });
+  const publicPrice = (await direct.workspace()).catalog.find((offer) => offer.id === id);
+  assert.deepEqual([publicPrice.price, publicPrice.minQuantity, publicPrice.maxQuantity], [200, 2, 6]);
+  assert.equal(publicPrice.agencyPrice, undefined);
+  assert.equal(publicPrice.media, undefined);
+  await admin.workspace({ action: "saveSellerPrice", sellerId: seller.id, offerId: id, price: 250 });
+  await admin.workspace({ action: "saveSellerPrice", sellerId: seller.id, offerId: id, price: 130 }, 400);
+  const agencyDraft = { ...draft(), title: "에이전시 가격 검증", sellerId: seller.id, offerId: id, expectedPrice: 150, quantity: 2 };
+  await foreignAgency.workspace(agencyDraft, 404);
+  await agency.workspace(agencyDraft, 409);
+  const prepaid = await charge(agency, "card", 10000);
+  assert.equal(prepaid.payment.status, "paid");
+  await agency.workspace({ ...agencyDraft, quantity: 1 }, 400);
+  await agency.workspace({ ...agencyDraft, quantity: 7 }, 400);
+  const applied = await agency.workspace(agencyDraft);
+  const item = applied.campaigns.find(({ title }) => title === agencyDraft.title);
+  assert.equal(applied.wallet.held, 300);
+  assert.equal(item.price, 500);
+  assert.equal(item.unitCost, undefined);
+  assert.equal((await affiliate.workspace()).campaigns[0].chargedAmount, 0);
+  await agency.workspace({ action: "changeStatus", id: item.id, status: "approved" }, 409);
+  await foreignAgency.workspace({ action: "changeStatus", id: item.id, status: "scheduled" }, 404);
+  await admin.workspace({ action: "changeStatus", id: item.id, status: "approved" });
+  await agency.workspace({ action: "changeStatus", id: item.id, status: "scheduled" });
+  await agency.workspace({ action: "changeStatus", id: item.id, status: "live" });
+  await agency.workspace({ action: "changeStatus", id: item.id, status: "completed" });
+  const final = await agency.workspace();
+  assert.equal(final.wallet.held, 0);
+  assert.equal(final.wallet.totalSpent, 300);
+  assert.equal(final.wallet.balance, 9700);
+  const overview = (await admin.workspace()).admin;
+  const managed = overview.agencies.find(({ name }) => name === "수정한 에이전시");
+  assert.equal(managed.grossCommission, 200);
+  const activity = await admin.request(`${workspace}?member=${managed.id}`);
+  assert.equal(activity.campaigns[0].unitCost, 100);
+  assert.equal(activity.campaigns[0].status, "completed");
+  assert.equal(activity.wallet.balance, 9700);
+  await foreignAgency.request(`${workspace}?member=${managed.id}`, undefined, 403);
+  assert.equal((await admin.request(`${workspace}?member=${seller.id}`)).campaigns[0].id, item.id);
+  const cancel = await agency.workspace({ ...agencyDraft, requestKey: randomUUID(), title: "에이전시 취소 검증" });
+  const unspent = cancel.campaigns.find(({ title }) => title === "에이전시 취소 검증");
+  const returned = await agency.workspace({ action: "changeStatus", id: unspent.id, status: "cancelled" });
+  assert.equal(returned.wallet.balance, 9700);
+  assert.equal(returned.wallet.held, 0);
+  await charge(direct, "card", 10000);
+  const directResult = await direct.workspace({ ...draft(), offerId: id, expectedPrice: 200, quantity: 2 });
+  assert.equal(directResult.wallet.held, 400);
+  assert.equal(directResult.campaigns[0].price, 400);
+  const directId = overview.sellers.find(({ email }) => email === "direct-pricing@example.test").id;
+  await admin.workspace({ action: "saveSellerPrice", sellerId: directId, offerId: id, price: 220 });
+  const overrideResult = await direct.workspace({ ...draft(), title: "개별가 검증", offerId: id, expectedPrice: 220, quantity: 2 });
+  assert.equal(overrideResult.campaigns.find(({ title }) => title === "개별가 검증").chargedAmount, 440);
+  await admin.workspace({ action: "saveSellerPrice", sellerId: directId, offerId: id, price: null });
+  await admin.workspace({ action: "saveCatalog", id, price: null, agencyPrice: null, enabled: true });
+  const bespoke = await direct.workspace({ ...draft(), title: "견적 전환 검증", offerId: id, expectedPrice: null, quantity: 2 });
+  assert.equal(bespoke.campaigns.find(({ title }) => title === "견적 전환 검증").billing, "unpaid");
+  console.log("랜덤 프로필과 초대 고정, 선택 코드·직접 등록, 매체 수량·셀러 개별가, 에이전시 선충전·집행·취소·회원 이력 검증 통과");
+}
+
 const qaRoot = resolve(".data");
 await mkdir(qaRoot, { recursive: true });
 const dataDir = await mkdtemp(join(await realpath(qaRoot), "workspace-verify-"));
@@ -269,6 +399,7 @@ let app;
 try {
   app = await startApp(dataDir, true);
   await verify(app, dataDir);
+  await verifyAgency(app);
   await app.stop();
   app = await startApp(dataDir, false);
   const configured = client(app.base);

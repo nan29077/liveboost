@@ -21,16 +21,17 @@ import { Bars, dateTime, Empty, fullDate, Heading, krw, Notices, shortWon, Stat,
 
 function sellerNav(workspace: Workspace): NavGroup[] {
   const waiting = workspace.campaigns.filter(({ status, billing }) => status === "approved" && billing === "unpaid").length;
+  const direct = !workspace.user?.agencyId;
   return [
     { title: "홈", items: [
       { href: "/dashboard", name: "대시보드", short: "홈", icon: House, mobile: true },
-      { href: "/wallet", name: "충전금 · 결제", short: "충전", icon: WalletIcon, mobile: true },
+      ...(direct ? [{ href: "/wallet", name: "충전금 · 결제", short: "충전", icon: WalletIcon, mobile: true }] : []),
     ] },
     { title: "광고", items: [
-      { href: "/apply", name: "광고 신청", short: "광고 신청", icon: Plus, mobile: true },
+      ...(direct ? [{ href: "/apply", name: "광고 신청", short: "광고 신청", icon: Plus, mobile: true }] : []),
       { href: "/schedule", name: "내 광고 · 성과", short: "내 광고", icon: CalendarDays, badge: waiting || undefined, mobile: true },
       { href: "/catalog", name: "광고 상품", icon: Layers3 },
-      { href: "/membership", name: "월정액 슬롯", icon: Ticket },
+      ...(direct ? [{ href: "/membership", name: "월정액 슬롯", icon: Ticket }] : []),
       { href: "/calculator", name: "효율 계산기", icon: BarChart3 },
     ] },
     { title: "계정", items: [
@@ -55,6 +56,7 @@ function StatusBadge({ campaign }: { campaign: Campaign }) {
 
 function Dashboard({ workspace }: { workspace: Workspace }) {
   const { user, campaigns, membership, wallet, ledger, payments } = workspace;
+  const affiliated = Boolean(user?.agencyId);
   const now = new Date().toISOString();
   const upcoming = campaigns.filter(({ startsAt, status }) => startsAt > now && ["requested", "approved", "scheduled", "live"].includes(status))
     .sort((a, b) => a.startsAt.localeCompare(b.startsAt)).slice(0, 4);
@@ -80,13 +82,15 @@ function Dashboard({ workspace }: { workspace: Workspace }) {
 
   return <>
     <Heading title={`${user!.name}님, 안녕하세요`} description="충전금으로 방송 광고를 신청하고 성과를 한눈에 확인하세요.">
-      <Link href="/wallet" className="button soft"><CreditCard size={18} aria-hidden />충전하기</Link>
-      <Link href="/apply" className="button primary"><Plus size={18} aria-hidden />새 광고 신청</Link>
+      {affiliated ? <Link href="/schedule" className="button primary">내 광고 보기</Link> : <>
+        <Link href="/wallet" className="button soft"><CreditCard size={18} aria-hidden />충전하기</Link>
+        <Link href="/apply" className="button primary"><Plus size={18} aria-hidden />새 광고 신청</Link>
+      </>}
     </Heading>
 
     {unpaid.length > 0 && <Link href="/schedule?filter=quote" className="alert-strip"><Receipt size={18} aria-hidden />견적이 도착한 광고가 {unpaid.length}건 있어요. 충전금으로 결제하면 예약이 진행돼요.</Link>}
 
-    <section className="wallet-hero">
+    {affiliated ? <div className="alert-strip"><Radio size={18} aria-hidden />{user?.agencyName} 소속 · 광고 신청과 비용은 소속 에이전시에서 관리해요.</div> : <section className="wallet-hero">
       <div>
         <span>사용 가능 충전금</span>
         <strong>{krw(wallet?.balance ?? 0)}</strong>
@@ -96,11 +100,11 @@ function Dashboard({ workspace }: { workspace: Workspace }) {
         <Link href="/wallet" className="button white">충전하기</Link>
         <Link href="/wallet#history" className="button glass">사용 내역</Link>
       </div>
-    </section>
+    </section>}
 
     <div className="stats-grid">
       <Stat icon={Radio} label="진행 중인 광고" value={`${active}건`} hint={`전체 ${campaigns.length}건`} />
-      <Stat icon={Ticket} label="남은 월정액 슬롯" value={membership ? `${membership.remaining}/${membership.slots}개` : "미사용"} hint={membership ? `${membership.name} · ${dateTime(membership.expiresAt)}까지` : "월정액으로 할인된 슬롯 사용"} tone="violet" />
+      {!affiliated && <Stat icon={Ticket} label="남은 월정액 슬롯" value={membership ? `${membership.remaining}/${membership.slots}개` : "미사용"} hint={membership ? `${membership.name} · ${dateTime(membership.expiresAt)}까지` : "월정액으로 할인된 슬롯 사용"} tone="violet" />}
       <Stat icon={MousePointerClick} label="누적 광고 클릭" value={`${number(totals.clicks)}회`} hint={`구매 ${number(totals.orders)}건`} tone="sky" />
       <Stat icon={TrendingUp} label="광고 매출 · ROAS" value={shortWon(totals.revenue) + "원"} hint={roas === null ? "성과 등록 후 계산" : `ROAS ${number(roas)}%`} tone="green" />
     </div>
@@ -112,17 +116,17 @@ function Dashboard({ workspace }: { workspace: Workspace }) {
           <time>{dateTime(item.startsAt)}</time>
           <div><strong>{item.title}</strong><span>{item.platform} · {item.offerName}</span></div>
           <StatusBadge campaign={item} />
-        </li>)}</ul> : <p className="subtle">예정된 방송 광고가 없어요. <Link href="/apply" className="inline-link">광고 신청하기</Link></p>}
+        </li>)}</ul> : <p className="subtle">예정된 방송 광고가 없어요. {!affiliated && <Link href="/apply" className="inline-link">광고 신청하기</Link>}</p>}
       </section>
 
-      <section className="card panel">
+      {!affiliated && <section className="card panel">
         <div className="panel-head"><h2>시작 가이드</h2><span className="subtle">{progress}/{steps.length}</span></div>
         <div className="progress"><span style={{ width: `${progress / steps.length * 100}%` }} /></div>
         <ul className="checklist">{steps.map(({ done, label, href }) => <li key={label} className={done ? "done" : ""}>
           {done ? <CheckCircle2 size={19} aria-hidden /> : <Circle size={19} aria-hidden />}
           <Link href={href}>{label}</Link>
         </li>)}</ul>
-      </section>
+      </section>}
 
       <section className="card panel wide">
         <div className="panel-head"><h2>광고비 대비 매출</h2><span className="subtle">최근 성과 등록 광고</span></div>
@@ -130,16 +134,16 @@ function Dashboard({ workspace }: { workspace: Workspace }) {
           : <p className="subtle">광고 집행 후 운영팀이 성과를 등록하면 그래프가 표시돼요.</p>}
       </section>
 
-      <section className="card panel">
+      {!affiliated && <section className="card panel">
         <div className="panel-head"><h2>최근 충전금 내역</h2><Link href="/wallet#history" className="inline-link">더 보기</Link></div>
         {ledger.length ? <ul className="mini-ledger">{ledger.slice(0, 5).map((entry) => <li key={entry.id}>
           <div><strong>{ledgerLabel[entry.type]}</strong><span>{entry.memo}</span></div>
           <b className={ledgerSign[entry.type] > 0 ? "plus" : ledgerSign[entry.type] < 0 ? "minus" : ""}>{ledgerSign[entry.type] > 0 ? "+" : ledgerSign[entry.type] < 0 ? "−" : ""}{krw(entry.amount)}</b>
         </li>)}</ul> : <p className="subtle">아직 충전금 내역이 없어요.</p>}
-      </section>
+      </section>}
     </div>
 
-    {recommended.length > 0 && <>
+    {!affiliated && recommended.length > 0 && <>
       <div className="list-heading"><h2>방송에 맞는 광고</h2><Link href="/catalog" className="inline-link">전체 상품 보기</Link></div>
       <div className="cards-grid">{recommended.map((offer) => <OfferCard key={offer.id} offer={offer} />)}</div>
     </>}
@@ -148,7 +152,7 @@ function Dashboard({ workspace }: { workspace: Workspace }) {
 
 /* ---------------- 충전금 · 결제 ---------------- */
 
-function WalletView({ workspace, update, busy, requestedAmount }: { workspace: Workspace; update: Update; busy: boolean; requestedAmount?: string }) {
+export function WalletView({ workspace, update, busy, requestedAmount }: { workspace: Workspace; update: Update; busy: boolean; requestedAmount?: string }) {
   const requested = Number(requestedAmount);
   const initial = Number.isFinite(requested) && requested >= chargePolicy.min ? Math.min(chargePolicy.max, Math.ceil(requested / chargePolicy.unit) * chargePolicy.unit) : 100000;
   const [amount, setAmount] = useState(initial);
@@ -316,20 +320,26 @@ function MembershipView({ workspace, update, busy }: { workspace: Workspace; upd
 
 /* ---------------- 광고 신청 ---------------- */
 
-function Apply({ workspace, initialOffer, initialChannel, update, busy }: { workspace: Workspace; initialOffer?: string; initialChannel?: string; update: Update; busy: boolean }) {
+export function Apply({ workspace, initialOffer, initialChannel, update, busy }: { workspace: Workspace; initialOffer?: string; initialChannel?: string; update: Update; busy: boolean }) {
+  const agency = workspace.user?.role === "agency";
+  const managedSellers = workspace.agency?.sellers.filter(({ suspendedAt }) => !suspendedAt) ?? [];
+  const [sellerId, setSeller] = useState(managedSellers[0]?.id ?? "");
+  const managedSeller = managedSellers.find(({ id }) => id === sellerId);
   const { offers, packages } = currentCatalog(workspace.catalog);
-  const choices = [...offers, ...packages];
+  const choices = [...offers, ...packages].filter((item) => !agency || (item.agencyPrice !== null && (managedSeller?.prices[item.id] ?? item.price ?? 0) >= item.agencyPrice));
   const [offerId, setOffer] = useState(initialOffer === "membership" ? initialOffer
     : initialOffer ? choices.find(({ id }) => id === initialOffer)?.id ?? "" : choices[0]?.id ?? (workspace.membership ? "membership" : ""));
   const [channel, setChannel] = useState(workspace.channels.find(({ id }) => id === initialChannel));
   const [slotCount, setSlotCount] = useState(1);
+  const [quantity, setQuantity] = useState(() => choices.find(({ id }) => id === (initialOffer ?? choices[0]?.id))?.minQuantity ?? 1);
   const key = useRef<string | null>(null);
   const router = useRouter();
   const offer = choices.find(({ id }) => id === offerId);
   const membership = workspace.membership;
   const slots = offerId === "membership";
   const balance = workspace.wallet?.balance ?? 0;
-  const price = !slots && offer?.price ? offer.price : 0;
+  const unitPrice = agency ? offer?.agencyPrice : offer?.price;
+  const price = unitPrice ? unitPrice * quantity : 0;
   const shortage = Math.max(0, price - balance);
   const quote = !slots && offer?.price === null;
 
@@ -337,46 +347,54 @@ function Apply({ workspace, initialOffer, initialChannel, update, busy }: { work
     event.preventDefault();
     const values = Object.fromEntries(new FormData(event.currentTarget));
     key.current ??= crypto.randomUUID();
-    if (await update({ ...values, notes: values.notes ?? "", action: "createCampaign", offerId, expectedPrice: offer?.price, slots: slotCount, requestKey: key.current }, { success: "광고를 신청했어요. 검수 후 예약돼요." })) {
-      router.push("/schedule");
+    if (await update({ ...values, notes: values.notes ?? "", action: "createCampaign", sellerId, offerId, quantity, expectedPrice: unitPrice, slots: slotCount, requestKey: key.current }, { success: "광고를 신청했어요. 검수 후 예약돼요." })) {
+      router.push(agency ? "/agency/campaigns" : "/schedule");
     }
   }
   return <>
-    <Heading title="광고 신청" description="홍보할 방송 정보와 광고를 고르면, 충전금에서 광고비가 예치돼요." />
+    <Heading title={agency ? "소속 셀러 광고 신청" : "광고 신청"} description={agency ? "소속 셀러를 선택하면 에이전시 충전금에서 공급가가 예치돼요." : "홍보할 방송 정보와 광고를 고르면, 충전금에서 광고비가 예치돼요."} />
     <ol className="flow-steps"><li className="on">신청 · 광고비 예치</li><li>검수 · 승인</li><li>매체 예약</li><li>집행 시 차감</li><li>성과 리포트</li></ol>
     <form className="form-columns" onSubmit={submit}>
       <div className="card form-card stack">
         <h2>방송 정보</h2>
-        <div className="button-row"><Link className="inline-link" href="/channels">저장한 방송 채널 관리</Link></div>
+        {agency ? <label>소속 셀러<select value={sellerId} required onChange={(event) => setSeller(event.target.value)}>
+          <option value="">셀러 선택</option>{managedSellers.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+        </select></label> : <div className="button-row"><Link className="inline-link" href="/channels">저장한 방송 채널 관리</Link></div>}
         {workspace.channels.length > 0 && <label>저장한 채널 불러오기<select value={channel?.id ?? ""} onChange={(event) => setChannel(workspace.channels.find(({ id }) => id === event.target.value))}>
           <option value="">직접 입력</option>{workspace.channels.map(({ id, name }) => <option value={id} key={id}>{name}</option>)}
         </select></label>}
         <label>방송 이름<input name="title" maxLength={100} required placeholder="예: 금요일 저녁 뷰티 특가" /></label>
-        <CampaignPlatform key={channel?.id ?? "manual"} channel={channel} platform={workspace.user?.platforms[0]} otherPlatform={workspace.user?.otherPlatform} />
+        <CampaignPlatform key={channel?.id ?? (sellerId || "manual")} channel={channel} platform={managedSeller?.platforms[0] ?? workspace.user?.platforms[0]} otherPlatform={managedSeller?.otherPlatform ?? workspace.user?.otherPlatform} />
         <label>방송 시작 일시 <small>한국 시간</small><input type="datetime-local" name="startsAt" required /></label>
         <label>광고 소재 링크 <small>선택</small><input type="url" name="creativeUrl" placeholder="https://" maxLength={2048} /></label>
         <label>광고 요청 사항 <small>선택</small><textarea name="notes" maxLength={1000} placeholder="홍보할 상품, 할인 혜택, 희망 타깃 등을 알려주세요." /></label>
       </div>
       <div className="card form-card stack sticky-card">
         <h2>신청 내용</h2>
-        <label>광고 상품<select value={offerId} onChange={(event) => setOffer(event.target.value)} required>
+        <label>광고 상품<select value={offer?.id ?? (slots ? "membership" : "")} onChange={(event) => {
+          setOffer(event.target.value); setQuantity(choices.find(({ id }) => id === event.target.value)?.minQuantity ?? 1);
+        }} required>
           <option value="">광고 상품을 선택하세요</option>
-          <optgroup label="개별 광고">{offers.map((item) => <option value={item.id} key={item.id}>{item.name} · {offerPrice(item)}</option>)}</optgroup>
-          <optgroup label="방송 패키지">{packages.map((item) => <option value={item.id} key={item.id}>{item.name} · {offerPrice(item)}</option>)}</optgroup>
-          <option value="membership">멤버십 슬롯 사용</option>
+          <optgroup label="개별 광고">{choices.filter((item) => item.category !== "방송 패키지").map((item) => <option value={item.id} key={item.id}>{item.name} · {agency ? krw(item.agencyPrice!) : offerPrice(item)}</option>)}</optgroup>
+          <optgroup label="방송 패키지">{choices.filter((item) => item.category === "방송 패키지").map((item) => <option value={item.id} key={item.id}>{item.name} · {agency ? krw(item.agencyPrice!) : offerPrice(item)}</option>)}</optgroup>
+          {!agency && <option value="membership">멤버십 슬롯 사용</option>}
         </select></label>
+        {offer && <label>신청 수량 <small>{number(offer.minQuantity)}~{number(offer.maxQuantity)}</small>
+          <input type="number" min={offer.minQuantity} max={offer.maxQuantity} value={quantity || ""} onChange={(event) => setQuantity(Number(event.target.value))} required />
+        </label>}
         {slots && <label>사용할 슬롯<input type="number" min={1} max={membership?.remaining || 1} value={slotCount} onChange={(event) => setSlotCount(Number(event.target.value))} required /></label>}
         {!offer && !slots ? <p className="subtle">{initialOffer ? "이 상품은 현재 신청할 수 없어요. 다른 상품을 선택해 주세요." : "신청 가능한 상품을 선택해 주세요."}</p>
           : slots ? <div className="summary-box"><span>예상 클릭 목표</span><strong>{number(slotCount * clickTargetPerSlot)}회</strong><span>사용 가능 슬롯 {membership?.remaining ?? 0}개 · 충전금 차감 없음</span></div>
           : quote ? <div className="summary-box"><span>견적 상품</span><strong>{offer && offerPrice(offer)}</strong><span>운영팀이 견적을 등록하면 &lsquo;내 광고&rsquo;에서 충전금으로 결제할 수 있어요.</span></div>
           : <dl className="receipt">
-            <div><dt>광고비</dt><dd>{krw(price)}</dd></div>
+            <div><dt>{agency ? "에이전시 공급가 합계" : "광고비"}</dt><dd>{krw(price)}</dd></div>
+            {agency && offer && <div><dt>셀러 판매가 기준 차익</dt><dd>{krw(((managedSeller?.prices[offer.id] ?? offer.price ?? 0) - (unitPrice ?? 0)) * quantity)}</dd></div>}
             <div><dt>현재 충전금</dt><dd>{krw(balance)}</dd></div>
             <div className="total"><dt>예치 후 잔액</dt><dd className={shortage ? "minus" : ""}>{krw(balance - price)}</dd></div>
           </dl>}
         {slots && !membership?.remaining && <Link href="/membership" className="inline-link">사용할 수 있는 멤버십 슬롯 확인</Link>}
-        {shortage > 0 && <Link className="button soft full" href={`/wallet?amount=${Math.max(chargePolicy.min, shortage)}`}><CreditCard size={17} aria-hidden />부족한 {krw(shortage)} 충전하기</Link>}
-        <button className="button primary full" type="submit" disabled={busy || (!offer && !slots) || (slots && !membership?.remaining) || shortage > 0}>{busy ? "신청 중…" : price ? `${krw(price)} 예치하고 신청` : "광고 신청 제출"}</button>
+        {shortage > 0 && <Link className="button soft full" href={`${agency ? "/agency/wallet" : "/wallet"}?amount=${Math.max(chargePolicy.min, shortage)}`}><CreditCard size={17} aria-hidden />부족한 {krw(shortage)} 충전하기</Link>}
+        <button className="button primary full" type="submit" disabled={busy || (agency && !managedSeller) || (!offer && !slots) || (slots && !membership?.remaining) || shortage > 0}>{busy ? "신청 중…" : price ? `${krw(price)} 예치하고 신청` : "광고 신청 제출"}</button>
         <p className="small-note">예치된 광고비는 광고 집행이 시작될 때 차감되고, 반려·취소되면 충전금으로 돌아와요.</p>
       </div>
     </form>
@@ -416,7 +434,7 @@ function EditCampaign({ campaign, busy, update, onClose }: { campaign: Campaign;
 
 /* ---------------- 내 광고 ---------------- */
 
-function CampaignCard({ campaign, busy, update }: { campaign: Campaign; busy: boolean; update: Update }) {
+function CampaignCard({ campaign, busy, update, readOnly }: { campaign: Campaign; busy: boolean; update: Update; readOnly: boolean }) {
   const [confirm, setConfirm] = useState(false);
   const [editing, setEditing] = useState(false);
   const metrics = [["clicks", "광고 클릭"], ["visits", "상품 방문"], ["orders", "구매 건수"], ["revenue", "구매 매출"]] as const;
@@ -424,14 +442,14 @@ function CampaignCard({ campaign, busy, update }: { campaign: Campaign; busy: bo
     const value = campaign[field];
     return value === null ? "미등록" : field === "revenue" ? won(value) : number(value);
   };
-  const cancellable = campaign.status === "requested" || campaign.status === "approved";
+  const cancellable = !readOnly && (campaign.status === "requested" || campaign.status === "approved");
   const roas = campaign.revenue !== null && campaign.billing === "captured" && campaign.chargedAmount ? Math.round(campaign.revenue / campaign.chargedAmount * 100) : null;
   return <article className="card campaign-row">
     <div className="campaign-top"><div>
       <StatusBadge campaign={campaign} />
       <h2>{campaign.title}</h2><p>{campaign.platform} · {fullDate(campaign.startsAt)}</p>
     </div><div className="campaign-product"><strong>{campaign.offerName}</strong>
-      <p>{campaign.slots ? `슬롯 ${campaign.slots}개` : campaign.price === null ? "견적 대기" : won(campaign.price)}</p></div></div>
+      <p>{campaign.slots ? `슬롯 ${campaign.slots}개` : campaign.price === null ? "견적 대기" : won(campaign.price)}{(campaign.quantity ?? 1) > 1 && ` · ${number(campaign.quantity!)}개`}</p></div></div>
     {campaign.adminMemo && <p className="memo">운영팀 메모 · {campaign.adminMemo}</p>}
     <details><summary>신청 및 성과 상세</summary>
       <div className="campaign-details">
@@ -445,8 +463,8 @@ function CampaignCard({ campaign, busy, update }: { campaign: Campaign; busy: bo
       </div>
     </details>
     <div className="button-row">
-      {campaign.status === "requested" && <button className="button soft compact" disabled={busy} onClick={() => { setConfirm(false); setEditing(!editing); }}>{editing ? "수정 닫기" : "신청 수정"}</button>}
-      {campaign.status === "approved" && campaign.billing === "unpaid" && campaign.price !== null &&
+      {!readOnly && campaign.status === "requested" && <button className="button soft compact" disabled={busy} onClick={() => { setConfirm(false); setEditing(!editing); }}>{editing ? "수정 닫기" : "신청 수정"}</button>}
+      {!readOnly && campaign.status === "approved" && campaign.billing === "unpaid" && campaign.price !== null &&
         <button className="button primary compact" disabled={busy} onClick={() => update({ action: "payQuote", id: campaign.id }, { success: "견적 광고비를 예치했어요." })}>견적 {krw(campaign.price)} 충전금으로 결제</button>}
       {cancellable && <button className="button outline compact" disabled={busy} onClick={() => { setEditing(false); setConfirm(true); }}>신청 취소</button>}
     </div>
@@ -471,13 +489,13 @@ function Schedule({ workspace, update, busy, initialFilter }: { workspace: Works
   });
   return <>
     <Heading title="내 광고 · 성과" description="신청한 광고의 진행 상태, 광고비 처리, 성과를 확인하세요.">
-      <Link href="/apply" className="button primary"><Plus size={18} aria-hidden />새 광고 신청</Link>
+      {!workspace.user?.agencyId && <Link href="/apply" className="button primary"><Plus size={18} aria-hidden />새 광고 신청</Link>}
     </Heading>
     <div className="toolbar">
       <div className="filters scroll-x">{filters.map((item) => <button key={item} aria-pressed={tab === item} onClick={() => setTab(item)}>{item}</button>)}</div>
       <label className="search-box"><Search size={17} aria-hidden /><span className="sr-only">광고 검색</span><input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="방송명·플랫폼·상품 검색" /></label>
     </div>
-    <div className="stack">{campaigns.length ? campaigns.map((campaign) => <CampaignCard key={campaign.id} campaign={campaign} busy={busy} update={update} />) :
+    <div className="stack">{campaigns.length ? campaigns.map((campaign) => <CampaignCard key={campaign.id} campaign={campaign} busy={busy} update={update} readOnly={Boolean(workspace.user?.agencyId)} />) :
       <Empty icon={CalendarDays} title={workspace.campaigns.length ? "검색 조건에 맞는 광고가 없어요" : "아직 신청한 광고가 없어요"}><Link className="button soft" href="/catalog">광고 상품 보기</Link></Empty>}</div>
   </>;
 }
@@ -525,10 +543,15 @@ export function SellerCenter({ section, initialOffer, initialChannel, amount, fi
   const user = workspace.user;
   const groups = useMemo(() => sellerNav(workspace), [workspace]);
   const isSeller = user?.role === "seller";
+  const agencyTarget = section === "wallet" ? "/agency/wallet" : section === "apply" ? "/agency/apply" : "/agency";
 
   let content: React.ReactNode;
   if (loading) content = <p className="loading" role="status">불러오는 중…</p>;
   else if (user?.role === "admin") content = <Empty icon={ClipboardList} title="최고관리자 계정으로 로그인되어 있어요"><Link href="/admin" className="button primary">관리자 대시보드로 이동</Link></Empty>;
+  else if (user?.role === "agency") content = <Empty icon={ClipboardList} title="에이전시 계정으로 로그인되어 있어요"><Link href={agencyTarget} className="button primary">에이전시 센터로 이동</Link></Empty>;
+  else if (user?.agencyId && (section === "wallet" || section === "apply" || section === "membership")) {
+    content = <Empty icon={Radio} title={`${user.agencyName}에서 광고를 관리해요`}><Link href="/schedule" className="button primary">내 광고 · 성과 보기</Link></Empty>;
+  }
   else if (!isSeller && !publicSections.includes(section)) {
     const advertisedOffer = section === "apply" && initialOffer && (findOffer(initialOffer) || initialOffer === "membership");
     content = <SignInCard next={advertisedOffer ? `/apply?offer=${initialOffer}` : `/${section}`} />;
@@ -549,8 +572,8 @@ export function SellerCenter({ section, initialOffer, initialChannel, amount, fi
     area="셀러 센터"
     current={`/${section}`}
     groups={groups}
-    user={user && isSeller ? { name: user.name, email: user.email, roleLabel: "라이브셀러", demo: user.demo } : null}
-    headerExtra={isSeller ? <Link href="/wallet" className="balance-chip"><WalletIcon size={16} aria-hidden />{krw(workspace.wallet?.balance ?? 0)}</Link> : null}
+    user={user && isSeller ? { ...user, roleLabel: "라이브셀러", profileHref: "/profile" } : null}
+    headerExtra={isSeller && !user.agencyId ? <Link href="/wallet" className="balance-chip"><WalletIcon size={16} aria-hidden />{krw(workspace.wallet?.balance ?? 0)}</Link> : null}
     busy={busy}
     onSignOut={async () => { if (await update({ action: "signOut" }, { quiet: true })) router.push("/"); }}
   >

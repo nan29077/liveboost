@@ -266,3 +266,41 @@
   .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .demo-grid { grid-template-columns: 1fr; }
 }
+
+.profile-avatar { display: block; flex: none; border-radius: 50%; object-fit: cover; background: var(--pink); }
+.shell-profile { display: inline-flex; padding: .15rem; border-radius: 50%; }
+.desktop-bar, .mobile-bar-extra { align-items: center; gap: .45rem; }
+.mobile-bar-extra { display: flex; min-width: 0; }
+.avatar-picker { min-width: 0; margin: 0; padding: .7rem; border: 1px solid var(--border); border-radius: 1rem; }
+.avatar-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 70px), 1fr)); gap: .35rem; }
+.avatar-option { position: relative; display: grid; justify-items: center; gap: .28rem; padding: .45rem .2rem; border: 1px solid transparent; border-radius: .65rem; color: var(--ink); font-size: .73rem; text-align: center; cursor: pointer; }
+.avatar-option input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.avatar-option:has(:checked) { border-color: var(--primary); background: var(--pink); }
+.avatar-option:focus-within { outline: 2px solid var(--primary); outline-offset: 1px; }
+.member-title { display: flex; gap: .55rem; align-items: center; min-width: 0; overflow-wrap: anywhere; }
+.member-title > div { min-width: 0; }
+.member-title p { font-size: .86rem; color: var(--muted); }
+.member-cards > article { align-content: start; }
+.member-detail-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; margin-block: 1rem; }
+.member-tabs { display: inline-flex; gap: .25rem; flex-wrap: wrap; }
+.demo-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+@media (max-width: 760px) {
+  .member-detail-grid, .cards-grid.member-cards { grid-template-columns: minmax(0, 1fr); }
+  .demo-grid { grid-template-columns: 1fr; }
+  .data-table tr:not(.expand-row) td {
+    display: block;
+    position: relative;
+    min-height: 2rem;
+    padding-inline-start: 6.35rem;
+    overflow-wrap: anywhere;
+  }
+  .data-table tr:not(.expand-row) td::before { position: absolute; inset: .48rem auto auto 0; max-width: 5.65rem; }
+  .data-table .button { white-space: normal; }
+  .mobile-bar .balance-chip { max-width: 7.4rem; overflow: hidden; font-size: .77rem; padding-inline: .45rem; white-space: nowrap; }
+}
+@media (max-width: 360px) {
+  .mobile-bar { gap: .42rem; padding-inline: .55rem; }
+  .mobile-bar .brand { font-size: 1rem; }
+  .mobile-bar-extra { gap: .2rem; }
+}

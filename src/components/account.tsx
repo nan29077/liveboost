@@ -4,13 +4,15 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useState } from "react";
-import { Check, FlaskConical, Radio, ShieldCheck, Store } from "lucide-react";
+import { Building2, Check, FlaskConical, Radio, ShieldCheck, Store } from "lucide-react";
 import { platforms } from "@/lib/catalog";
 import { workspaceAction } from "./ui";
 import { Brand } from "./brand";
 
 
-export function AccountForm({ signup, next, testTools }: { signup: boolean; next: string; testTools: boolean }) {
+export function AccountForm({ signup, next, testTools, agencySignup = false, invite }: {
+  signup: boolean; next: string; testTools: boolean; agencySignup?: boolean; invite?: { key: string; code: string; name: string };
+}) {
   const [selected, setSelected] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -22,8 +24,8 @@ export function AccountForm({ signup, next, testTools }: { signup: boolean; next
     setBusy(true);
     try {
       const result = await workspaceAction(input);
-      const admin = result.user?.role === "admin";
-      router.push(admin ? (adminLogin ? next : "/admin") : (adminLogin ? "/dashboard" : next || "/dashboard"));
+      const role = result.user?.role;
+      router.push(role === "admin" ? (adminLogin ? next : "/admin") : role === "agency" ? (next.startsWith("/agency") ? next : "/agency") : (adminLogin || next.startsWith("/agency") ? "/dashboard" : next || "/dashboard"));
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "잠시 후 다시 시도해 주세요.");
       setBusy(false);
@@ -33,12 +35,15 @@ export function AccountForm({ signup, next, testTools }: { signup: boolean; next
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const values = Object.fromEntries(new FormData(event.currentTarget));
-    if (signup && selected.length === 0) {
+    if (signup && !agencySignup && selected.length === 0) {
       setError("방송 플랫폼을 하나 이상 선택해 주세요.");
       document.querySelector<HTMLInputElement>(".platform-options input")?.focus();
       return;
     }
-    void deliver({ ...values, action: signup ? "signUp" : "signIn", platforms: selected, otherPlatform: values.otherPlatform ?? "" });
+    void deliver({
+      ...values, action: signup ? agencySignup ? "signUpAgency" : "signUp" : "signIn",
+      platforms: selected, otherPlatform: values.otherPlatform ?? "", ...(invite ? { inviteKey: invite.key } : {}),
+    });
   }
 
   return <div className="auth-layout">
@@ -50,25 +55,32 @@ export function AccountForm({ signup, next, testTools }: { signup: boolean; next
     <main className="auth-content">
       <div className="auth-mobile-brand"><Brand /></div>
       <div className="auth-form-wrap">
-        <h1>{signup ? "라이브셀러 가입" : adminLogin ? "최고관리자 로그인" : "라이브부스트 로그인"}</h1>
-        <p className="subtle">{signup ? "계정을 만들고 현재 방송 중인 플랫폼을 등록하세요." : "이메일과 비밀번호를 입력해 주세요."}</p>
+        <h1>{signup ? agencySignup ? "에이전시 가입" : "라이브셀러 가입" : adminLogin ? "최고관리자 로그인" : "라이브부스트 로그인"}</h1>
+        <p className="subtle">{invite ? `${invite.name} 소속 셀러로 가입해요.` : signup ? agencySignup ? "소속 셀러를 등록하고 광고를 대신 집행하세요." : "계정을 만들고 현재 방송 중인 플랫폼을 등록하세요." : "이메일과 비밀번호를 입력해 주세요."}</p>
         <form onSubmit={submit} className="stack">
-          {signup && <label>셀러 이름<input name="name" placeholder="상점 또는 방송 이름" autoComplete="organization" maxLength={80} required /></label>}
+          {signup && <label>{agencySignup ? "에이전시 이름" : "셀러 이름"}<input name="name" autoComplete="organization" maxLength={80} required /></label>}
           <div className={signup ? "field-pair" : "stack"}>
             <label>이메일<input type="email" name="email" autoComplete="username" placeholder="seller@example.com" maxLength={254} required /></label>
             <label>비밀번호<input type="password" name="password" autoComplete={signup ? "new-password" : "current-password"} placeholder={signup ? "10자 이상" : "비밀번호 입력"} minLength={10} maxLength={128} required /></label>
           </div>
-          {signup && <PlatformOptions selected={selected} onChange={setSelected} />}
+          {signup && !agencySignup && <>
+            <PlatformOptions selected={selected} onChange={setSelected} />
+            {invite ? <label>에이전시 코드<input value={invite.code} readOnly aria-describedby="invite-confirmation" /><small id="invite-confirmation">{invite.name}의 초대 링크에 지정된 코드예요.</small></label>
+              : <label>에이전시 코드 <small>선택</small><input name="agencyCode" maxLength={32} autoCapitalize="characters" autoComplete="off" /></label>}
+          </>}
           {error && <p className="form-error" role="alert">{error}</p>}
-          <button type="submit" className="button primary full" disabled={busy}>{busy ? "처리 중…" : signup ? "라이브셀러로 가입하기" : "로그인"}</button>
+          <button type="submit" className="button primary full" disabled={busy}>{busy ? "처리 중…" : signup ? agencySignup ? "에이전시로 가입하기" : "라이브셀러로 가입하기" : "로그인"}</button>
         </form>
         {!adminLogin && <p className="auth-switch">{signup ? "이미 계정이 있나요?" : "아직 계정이 없나요?"}{" "}<Link href={`${signup ? "/login" : "/signup"}${next ? `?next=${encodeURIComponent(next)}` : ""}`}>{signup ? "로그인" : "셀러 가입"}</Link></p>}
+        {!adminLogin && !agencySignup && !invite && <p className="auth-switch">셀러를 관리하시나요? <Link href="/agency-signup">에이전시 가입</Link></p>}
         {!signup && testTools && <section className="auth-demo" aria-labelledby="demo-title">
           <div className="auth-demo-head"><FlaskConical size={18} aria-hidden /><strong id="demo-title">테스트 계정으로 바로 로그인</strong></div>
           <p>비밀번호 없이 화면과 기능을 확인할 수 있는 개발용 계정이에요.</p>
           <div className="demo-grid">
             <button type="button" className="demo-button admin" onClick={() => void deliver({ action: "demo", role: "admin" })} disabled={busy}>
               <ShieldCheck size={24} aria-hidden /><span><b>최고관리자</b><small>검수·결제·셀러 관리</small></span></button>
+            <button type="button" className="demo-button" onClick={() => void deliver({ action: "demo", role: "agency" })} disabled={busy}>
+              <Building2 size={24} aria-hidden /><span><b>에이전시</b><small>소속 셀러·대리 집행</small></span></button>
             <button type="button" className="demo-button seller" onClick={() => void deliver({ action: "demo", role: "seller" })} disabled={busy}>
               <Store size={24} aria-hidden /><span><b>라이브셀러</b><small>충전·광고 신청·성과</small></span></button>
           </div>

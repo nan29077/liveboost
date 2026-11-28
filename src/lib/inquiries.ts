@@ -27,7 +27,7 @@ function detail(row: TicketRow, admin = false): Inquiry {
 }
 
 export function inquiryInbox(account: Account | null): InquiryInbox {
-  const user = account?.role === "seller" ? { name: account.name, email: account.email } : null;
+  const user = account && account.role !== "admin" ? { name: account.name, email: account.email } : null;
   if (!user || !account) return { user, tickets: [] };
   const rows = db().prepare(`SELECT ${ticketFields} FROM service_tickets WHERE ownerId=? ORDER BY updatedAt DESC LIMIT 100`).all(account.id) as TicketRow[];
   return { user, tickets: rows.map((row) => summary(row)) };
@@ -47,7 +47,7 @@ function findInquiry(input: Input, account: Account | null, admin = false) {
   } else {
     const id = field(input, "id", 64, true);
     if (admin) row = db().prepare(`${select} WHERE id=?`).get(id) as TicketRow | undefined;
-    else if (account?.role === "seller") row = db().prepare(`${select} WHERE id=? AND ownerId=?`).get(id, account.id) as TicketRow | undefined;
+    else if (account && account.role !== "admin") row = db().prepare(`${select} WHERE id=? AND ownerId=?`).get(id, account.id) as TicketRow | undefined;
   }
   if (!row) throw new WorkspaceError("문의를 찾을 수 없어요. 접수 코드나 로그인 계정을 확인해 주세요.", 404);
   return row;
@@ -58,7 +58,7 @@ export function readInquiry(input: Input, account: Account | null, admin = false
 }
 
 export function openInquiry(input: Input, account: Account | null) {
-  const ownerId = account?.role === "seller" ? account.id : null;
+  const ownerId = account && account.role !== "admin" ? account.id : null;
   if (input.consent !== true) throw new WorkspaceError("문의 처리를 위한 정보 이용 안내를 확인해 주세요.");
   const receipt = codeHash(input);
   const name = field(input, "name", 80, true);

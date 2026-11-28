@@ -38,7 +38,11 @@ export const plans = [
   { id: "premium", name: "PREMIUM", price: 799000, slots: 30, description: "여러 채널을 함께 운영하는 팀", benefits: ["다수 채널 관리", "전담 매니저"] },
 ];
 
-export type CatalogSetting = { id: string; price: number | null; enabled: boolean };
+export type MediaTerms = { provider: "buzzvil" | "adpopcorn" | "mock"; unitCost: number; minQuantity: number; maxQuantity: number };
+export type CatalogSetting = {
+  id: string; price: number | null; enabled: boolean; minQuantity?: number; maxQuantity?: number;
+  agencyPrice?: number | null; media?: MediaTerms; configuredMin?: number; configuredMax?: number;
+};
 export type Plan = typeof plans[number];
 
 export function currentCatalog(settings: CatalogSetting[], includePaused = false) {
@@ -47,7 +51,10 @@ export function currentCatalog(settings: CatalogSetting[], includePaused = false
     return items.flatMap((item) => {
       const setting = byId.get(item.id);
       const enabled = setting?.enabled ?? true;
-      return enabled || includePaused ? [{ ...item, enabled, price: (setting?.price ?? item.price) as T["price"] }] : [];
+      return enabled || includePaused ? [{
+        ...item, enabled, price: (setting ? setting.price : item.price) as T["price"],
+        minQuantity: setting?.minQuantity ?? 1, maxQuantity: setting?.maxQuantity ?? 1, agencyPrice: setting?.agencyPrice ?? null,
+      }] : [];
     });
   }
   return { offers: apply(offers), packages: apply(packages), plans: apply(plans) };

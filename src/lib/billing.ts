@@ -46,6 +46,7 @@ export async function createCharge(owner: Owner, input: Record<string, unknown>)
   }
   const pg = gateway();
   if (!methods.includes(method) || !pg.supportedMethods.includes(method)) throw new BillingError("결제 수단을 선택해 주세요.");
+  expireStalePayments();
   const pending = db().prepare("SELECT COUNT(*) AS count FROM payments WHERE ownerId = ? AND status = 'ready'").get(owner.id) as { count: number };
   if (pending.count >= 5) throw new BillingError("진행 중인 결제가 너무 많아요. 잠시 후 다시 시도해 주세요.", 429);
   const id = randomUUID();
@@ -120,15 +121,20 @@ export function requestRefund(owner: Owner, input: Record<string, unknown>) {
   if (!payment || payment.ownerId !== owner.id) throw new BillingError("결제 정보를 찾을 수 없어요.", 404);
   if (payment.status !== "paid" && payment.status !== "partial_refunded") throw new BillingError("환불을 요청할 수 있는 결제가 아니에요.", 409);
   if (payment.refundRequestedAt) throw new BillingError("이미 환불을 요청했어요. 관리자 확인을 기다려 주세요.", 409);
-  db().prepare("UPDATE payments SET refundRequestedAt = ?, refundReason = ?, updatedAt = ? WHERE id = ?").run(nowIso(), reason, nowIso(), id);
+  db().prepare("UPDATE payments SET refundRequestedAt=?, refundReason=?, refundResponse='', updatedAt=? WHERE id=?").run(nowIso(), reason, nowIso(), id);
   event(id, "refund_requested", { reason });
 }
 
 export function rejectRefundRequest(adminName: string, input: Record<string, unknown>) {
   const id = typeof input.paymentId === "string" ? input.paymentId : "";
-  const result = db().prepare("UPDATE payments SET refundRequestedAt = NULL, updatedAt = ? WHERE id = ? AND refundRequestedAt IS NOT NULL").run(nowIso(), id);
-  if (!result.changes) throw new BillingError("처리할 환불 요청이 없어요.", 404);
-  event(id, "refund_request_rejected", { by: adminName, memo: input.memo ?? "" });
+  const reason = typeof input.memo === "string" ? input.memo.trim().slice(0, 300) : "";
+  if (!reason) throw new BillingError("셀러에게 안내할 반려 사유를 입력해 주세요.");
+  transaction(() => {
+    const result = db().prepare(`UPDATE payments SET refundRequestedAt=NULL, refundResponse=?, updatedAt=?
+      WHERE id=? AND refundRequestedAt IS NOT NULL`).run(reason, nowIso(), id);
+    if (!result.changes) throw new BillingError("처리할 환불 요청이 없어요.", 404);
+    event(id, "refund_request_rejected", { by: adminName, memo: reason });
+  });
 }
 
 /** 관리자 환불. 셀러의 사용 가능 충전금 안에서만 PG 취소를 진행한다. */
@@ -157,9 +163,10 @@ export async function refundCharge(adminName: string, input: Record<string, unkn
     throw new BillingError(error instanceof GatewayError ? error.message : "PG 환불에 실패했어요.", 502);
   }
   transaction(() => {
-    const refunded = payment.refundedAmount + amount;
-    db().prepare("UPDATE payments SET refundedAmount = ?, status = ?, refundRequestedAt = NULL, updatedAt = ? WHERE id = ?")
-      .run(refunded, refunded === payment.amount ? "refunded" : "partial_refunded", nowIso(), payment.id);
+    db().prepare(`UPDATE payments SET refundedAmount=refundedAmount+?,
+      status=CASE WHEN refundedAmount+?=payments.amount THEN 'refunded' ELSE 'partial_refunded' END,
+      refundRequestedAt=NULL, refundResponse='', updatedAt=? WHERE id=?`)
+      .run(amount, amount, nowIso(), payment.id);
     event(payment.id, "refunded", { amount, reason, by: adminName });
   });
 }

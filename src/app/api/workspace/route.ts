@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 import { cookieName, json, localRequest } from "@/lib/http";
-import { authenticateSeller, demoAccount, getWorkspace, registerSeller, sessionAccount, signIn, signOut, updateWorkspace, WorkspaceError } from "@/lib/store";
+import { authenticateAccount, changeSellerPassword, demoAccount, getWorkspace, registerSeller, sessionAccount, signIn, signOut, updateWorkspace, WorkspaceError } from "@/lib/store";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -24,7 +24,7 @@ export async function POST(request: NextRequest) {
     if (input.action === "signIn" || input.action === "signUp" || input.action === "demo") {
       if (input.action === "demo" && input.role !== "seller" && input.role !== "admin") throw new WorkspaceError("체험 계정을 선택해 주세요.");
       const account = input.action === "signUp" ? await registerSeller(input)
-        : input.action === "signIn" ? await authenticateSeller(input) : demoAccount(input.role);
+        : input.action === "signIn" ? await authenticateAccount(input) : demoAccount(input.role);
       const { token: newToken, expiresAt } = signIn(account.id, token);
       const response = json(getWorkspace(account), input.action === "signUp" ? 201 : 200);
       response.cookies.set(cookieName, newToken, { ...options, expires: expiresAt });
@@ -38,8 +38,12 @@ export async function POST(request: NextRequest) {
     }
     const account = sessionAccount(token);
     if (!account) throw new WorkspaceError("로그인해 주세요.", 401);
+    if (input.action === "changePassword") {
+      await changeSellerPassword(account, input, token);
+      return json(getWorkspace(sessionAccount(token)));
+    }
     const result = await updateWorkspace(account, input);
-    return json({ ...getWorkspace(account), result: result ?? null });
+    return json({ ...getWorkspace(sessionAccount(token)), result: result ?? null });
   } catch (error) {
     if (error instanceof WorkspaceError) return json({ error: error.message }, error.status);
     if (error instanceof SyntaxError) return json({ error: "요청 형식을 확인해 주세요." }, 400);

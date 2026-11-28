@@ -1,0 +1,291 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { createHmac, randomUUID, scryptSync } from "node:crypto";
+import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
+import net from "node:net";
+import { basename, dirname, join, resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { setTimeout as delay } from "node:timers/promises";
+
+const adminEmail = "admin-verification@example.test";
+const adminPassword = randomUUID();
+const salt = randomUUID().replaceAll("-", "");
+const adminPasswordHash = `${salt}:${scryptSync(adminPassword, salt, 64).toString("hex")}`;
+const webhookSecret = randomUUID();
+const sellerPassword = randomUUID();
+const newPassword = randomUUID();
+const sellerEmail = "seller-verification@example.test";
+const workspace = "/api/workspace";
+const service = "/api/service";
+const mock = "/api/mock-pg";
+const webhook = "/api/payments/webhook";
+
+async function freePort() {
+  const listener = net.createServer();
+  await new Promise((resolve, reject) => listener.once("error", reject).listen(0, "127.0.0.1", resolve));
+  const { port } = listener.address();
+  await new Promise((resolve, reject) => listener.close((error) => error ? reject(error) : resolve()));
+  return port;
+}
+
+async function startApp(dataDir, testTools) {
+  const port = await freePort();
+  const base = `http://127.0.0.1:${port}`;
+  const server = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "--hostname", "127.0.0.1", "--port", String(port)], {
+    env: {
+      ...process.env, LIVEBOOST_DATA_DIR: dataDir, LIVEBOOST_TEST_TOOLS: String(testTools),
+      LIVEBOOST_ADMIN_EMAIL: adminEmail, LIVEBOOST_ADMIN_PASSWORD_HASH: adminPasswordHash, MOCK_PG_WEBHOOK_SECRET: webhookSecret, PAYMENT_PROVIDER: "mock",
+    },
+    windowsHide: true, stdio: ["ignore", "pipe", "pipe"],
+  });
+  const stopped = new Promise((resolve) => {
+    server.once("exit", resolve);
+    server.once("error", resolve);
+  });
+  let output = "";
+  for (const stream of [server.stdout, server.stderr]) stream.on("data", (chunk) => { output += chunk; });
+  async function stop() {
+    if (server.exitCode === null) server.kill();
+    await stopped;
+  }
+  for (let attempt = 0; attempt < 80; attempt++) {
+    if (server.exitCode !== null) break;
+    try {
+      if ((await fetch(base + workspace)).ok) return { base, stop, logs: () => output };
+    } catch {}
+    await delay(125);
+  }
+  await stop();
+  throw new Error(`검증 서버를 시작하지 못했어요. npm run build를 먼저 실행하세요.\n${output}`);
+}
+
+function client(base) {
+  let cookie = "";
+  async function request(pathname, input, expected = 200, headers = {}) {
+    const response = await fetch(base + pathname, {
+      method: input === undefined ? "GET" : "POST",
+      headers: { ...(input === undefined ? {} : { "Content-Type": "application/json" }), ...(cookie ? { cookie } : {}), ...headers },
+      body: input === undefined ? undefined : typeof input === "string" ? input : JSON.stringify(input),
+    });
+    const data = response.headers.get("content-type")?.includes("application/json") ? await response.json() : await response.text();
+    const description = typeof input === "object" ? input.action : "";
+    assert.equal(response.status, expected, `${pathname} ${description ?? ""} · ${data.error ?? ""}`);
+    const session = response.headers.getSetCookie()[0];
+    if (session) cookie = session.split(";")[0];
+    return data;
+  }
+  return { request, workspace: (input, expected) => request(workspace, input, expected), service: (input, expected) => request(service, input, expected) };
+}
+
+const at = (days = 1) => new Date(Date.now() + days * 86400000 + 9 * 3600000).toISOString().slice(0, 16);
+const draft = () => ({
+  action: "createCampaign", requestKey: randomUUID(), title: "방송 검증", platform: "그립 (Grip)",
+  channelUrl: "https://example.test/live", creativeUrl: "https://example.test/creative", startsAt: at(), notes: "검증용 소재",
+});
+const auth = (email, password) => ({ action: "signIn", email, password });
+
+async function charge(seller, method, amount) {
+  const created = await seller.workspace({ action: "createCharge", amount, method });
+  const token = new URL(created.result.checkout.url, "http://localhost").searchParams.get("token");
+  const decision = await seller.request(mock, { token, decision: "approve" });
+  const result = new URL(decision.redirect, "http://localhost").searchParams;
+  const input = {
+    action: "confirmCharge", paymentKey: result.get("paymentKey"), orderId: result.get("orderId"), amount: Number(result.get("amount")),
+  };
+  const approved = await seller.workspace(input);
+  return { input, payment: approved.payments.find(({ orderId }) => orderId === input.orderId) };
+}
+
+async function verify(app, dataDir) {
+  const seller = client(app.base);
+  const other = client(app.base);
+  const secondSession = client(app.base);
+  const admin = client(app.base);
+  const guest = client(app.base);
+  const signup = { action: "signUp", name: "검증 셀러", email: sellerEmail, password: sellerPassword, platforms: ["그립 (Grip)", "기타"], otherPlatform: "테스트 방송" };
+
+  await seller.workspace(signup, 201);
+  await guest.workspace(signup, 409);
+  await other.workspace({ ...signup, email: "other@example.test", name: "다른 셀러" }, 201);
+  await secondSession.workspace(auth(sellerEmail, sellerPassword));
+  await seller.workspace({ action: "updateProfile", name: "수정한 검증 셀러", platforms: ["유튜브 (YouTube)", "기타"], otherPlatform: "직접 등록" });
+  assert.equal((await seller.workspace()).user.otherPlatform, "직접 등록");
+  await seller.workspace({ action: "changePassword", currentPassword: sellerPassword, newPassword, confirmPassword: "일치하지 않는 비밀번호" }, 400);
+  await seller.workspace({ action: "changePassword", currentPassword: sellerPassword, newPassword, confirmPassword: newPassword });
+  assert.equal((await secondSession.workspace()).user, null);
+  await secondSession.workspace(auth(sellerEmail, sellerPassword), 401);
+  await secondSession.workspace(auth(sellerEmail, newPassword));
+  const adminHome = await admin.workspace(auth(adminEmail, adminPassword));
+  assert.equal(adminHome.user.role, "admin");
+  assert.equal(adminHome.user.demo, false);
+  const sellerId = adminHome.admin.sellers.find(({ email }) => email === sellerEmail).id;
+  const otherId = adminHome.admin.sellers.find(({ email }) => email === "other@example.test").id;
+  await seller.workspace({ action: "setSellerAccess", sellerId: otherId }, 403);
+  await guest.workspace({ action: "saveChannel" }, 401);
+
+  const savedChannel = { action: "saveChannel", name: "정기 방송", platform: "기타", otherPlatform: "자체 라이브", url: "https://example.test/channel" };
+  const channel = (await seller.workspace(savedChannel)).channels[0];
+  assert.equal((await secondSession.workspace()).channels[0].id, channel.id);
+  await other.workspace({ ...savedChannel, id: channel.id }, 404);
+  await other.workspace({ action: "removeChannel", id: channel.id }, 404);
+  await seller.workspace({ ...savedChannel, id: channel.id, url: "http://example.test/no-https" }, 400);
+  assert.equal((await seller.workspace({ ...savedChannel, id: channel.id, name: "채널 이름 변경" })).channels[0].name, "채널 이름 변경");
+
+  await seller.workspace({ ...draft(), offerId: "live", expectedPrice: 15000 }, 409);
+  const card = await charge(seller, "card", 300000);
+  assert.equal(card.payment.status, "paid");
+  assert.equal((await seller.workspace(card.input)).wallet.balance, 300000);
+  const virtual = await charge(seller, "virtual_account", 20000);
+  assert.equal(virtual.payment.status, "waiting_deposit");
+  assert.equal((await seller.request(mock, { action: "deposit", paymentKey: virtual.input.paymentKey })).ok, true);
+  const deposit = JSON.stringify({ type: "deposit_confirmed", paymentKey: virtual.input.paymentKey, orderId: virtual.input.orderId, amount: 20000 });
+  await seller.request(webhook, deposit, 401);
+  const signature = createHmac("sha256", webhookSecret).update(deposit).digest("hex");
+  assert.equal((await seller.request(webhook, deposit, 200, { "x-mockpg-signature": signature })).duplicate, true);
+  assert.equal((await seller.workspace()).wallet.balance, 320000);
+  console.log("계정, 권한, 채널, 카드 충전과 가상계좌 중복 입금 검증 통과");
+
+  const application = { ...draft(), offerId: "live", expectedPrice: 15000 };
+  const created = await seller.workspace(application);
+  const campaign = created.campaigns[0];
+  assert.equal(created.wallet.held, 15000);
+  assert.equal((await seller.workspace(application)).campaigns.length, 1);
+  const edit = { ...application, action: "updateCampaign", id: campaign.id, expectedRevision: campaign.history[0].id, title: "수정한 방송", startsAt: at(2) };
+  await other.workspace(edit, 404);
+  const edited = await seller.workspace(edit);
+  const fixed = edited.campaigns[0];
+  assert.equal(fixed.title, edit.title);
+  assert.equal(fixed.history[0].action, "edited");
+  assert.equal(edited.wallet.held, 15000);
+  await seller.workspace(edit, 409);
+  await seller.workspace({ action: "removeChannel", id: channel.id });
+  assert.equal((await seller.workspace()).campaigns[0].channelUrl, application.channelUrl);
+  await admin.workspace({ action: "changeStatus", id: campaign.id, status: "approved", expectedRevision: campaign.history[0].id }, 409);
+  await admin.workspace({ action: "changeStatus", id: campaign.id, status: "approved", expectedRevision: fixed.history[0].id, memo: "관리자 내부 검수 기록" });
+  await seller.workspace({ ...edit, expectedRevision: fixed.history[0].id }, 409);
+  await admin.workspace({ action: "changeStatus", id: campaign.id, status: "scheduled" });
+  await admin.workspace({ action: "changeStatus", id: campaign.id, status: "live" });
+  await admin.workspace({ action: "saveMetrics", id: campaign.id, clicks: 1000, visits: 90, orders: 9, revenue: 120000 });
+  await admin.workspace({ action: "changeStatus", id: campaign.id, status: "completed" });
+  const settled = await seller.workspace();
+  const report = settled.campaigns[0];
+  assert.equal(report.revenue, 120000);
+  assert.equal(report.status, "completed");
+  assert.equal(report.providerReference, null);
+  assert.ok(report.history.every(({ internalNote, actor }) => internalNote === undefined && actor === undefined));
+  assert.equal(settled.wallet.held, 0);
+  assert.equal(settled.wallet.totalSpent, 15000);
+
+  await other.workspace({ action: "saveCatalog", id: "live", price: 17000, enabled: true }, 403);
+  await admin.workspace({ action: "saveCatalog", id: "live", price: 17000, enabled: true });
+  assert.match(await guest.request("/products/ads"), /17,000/);
+  await seller.workspace({ ...draft(), offerId: "live", expectedPrice: 15000 }, 409);
+  await admin.workspace({ action: "saveCatalog", id: "live", price: 17000, enabled: false });
+  assert.doesNotMatch(await guest.request("/products/ads"), /LIVE BOOSTER/);
+  await seller.workspace({ ...draft(), offerId: "live", expectedPrice: 17000 }, 409);
+  assert.equal((await seller.workspace()).campaigns.find(({ id }) => id === report.id).price, 15000);
+  await admin.workspace({ action: "saveCatalog", id: "live", price: 17000, enabled: true });
+  const beforeCancel = await seller.workspace({ ...draft(), title: "취소 검증", offerId: "live", expectedPrice: 17000 });
+  const cancellable = beforeCancel.campaigns.find(({ title }) => title === "취소 검증");
+  assert.equal(beforeCancel.wallet.held, 17000);
+  const cancelled = await seller.workspace({ action: "changeStatus", id: cancellable.id, status: "cancelled", memo: "운영자에게 위장할 수 없는 입력" });
+  assert.equal(cancelled.wallet.held, 0);
+  assert.equal(cancelled.campaigns.find(({ id }) => id === cancellable.id).adminMemo, "");
+
+  const quote = (await seller.workspace({ ...draft(), title: "견적 검증", offerId: "quiz", expectedPrice: null })).campaigns.find(({ title }) => title === "견적 검증");
+  await admin.workspace({ action: "changeStatus", id: quote.id, status: "approved", price: 25000 });
+  await admin.workspace({ action: "changeStatus", id: quote.id, status: "scheduled" }, 409);
+  assert.equal((await seller.workspace({ action: "payQuote", id: quote.id })).wallet.held, 25000);
+  await admin.workspace({ action: "changeStatus", id: quote.id, status: "cancelled" }, 400);
+  await admin.workspace({ action: "changeStatus", id: quote.id, status: "cancelled", memo: "일정 조정 후 재신청 안내" });
+  assert.equal((await seller.workspace()).campaigns.find(({ id }) => id === quote.id).adminMemo, "일정 조정 후 재신청 안내");
+  assert.equal((await seller.workspace()).wallet.held, 0);
+
+  assert.equal((await seller.workspace({ action: "buyMembership", planId: "basic", expectedPrice: 99000 })).membership.remaining, 4);
+  await admin.workspace({ action: "saveCatalog", id: "basic", price: 109000, enabled: false });
+  const slot = await seller.workspace({ ...draft(), title: "슬롯 검증", offerId: "membership", slots: 2 });
+  assert.equal(slot.membership.remaining, 2);
+  const reserved = slot.campaigns.find(({ title }) => title === "슬롯 검증");
+  await seller.workspace({ ...edit, id: reserved.id, expectedRevision: reserved.history[0].id, startsAt: at(35) }, 409);
+  await admin.workspace({ action: "changeStatus", id: reserved.id, status: "rejected", memo: "검증용 반려" });
+  assert.equal((await seller.workspace()).membership.remaining, 4);
+  console.log("검수와 편집 충돌, 예치·반환·차감, 성과, 판매가 변경, 견적과 슬롯 검증 통과");
+
+  await seller.workspace({ action: "requestRefund", paymentId: card.payment.id, reason: "검증용 환불 요청" });
+  const sql = new DatabaseSync(join(dataDir, "liveboost.sqlite"));
+  try {
+    sql.exec("PRAGMA busy_timeout=3000; BEGIN IMMEDIATE");
+    const insert = sql.prepare(`INSERT INTO payments(id,ownerId,orderId,orderName,amount,method,provider,status,requestedAt,updatedAt)
+      VALUES(?,?,?,?,10000,'card','mock','failed',?,?)`);
+    const future = new Date(Date.now() + 1000).toISOString();
+    for (let i = 0; i < 205; i++) insert.run(`fixture-${i}`, otherId, `fixture-order-${i}`, "결제 목록 검증", future, future);
+    sql.exec("COMMIT");
+  } finally { sql.close(); }
+  const queue = (await admin.workspace()).admin;
+  assert.equal(queue.payments.length, 200);
+  assert.ok(!queue.payments.some(({ id }) => id === card.payment.id));
+  assert.ok(queue.pendingPayments.some(({ id }) => id === card.payment.id));
+  await admin.workspace({ action: "rejectRefund", paymentId: card.payment.id }, 400);
+  await admin.workspace({ action: "rejectRefund", paymentId: card.payment.id, memo: "검증용 안내" });
+  assert.equal((await seller.workspace()).payments.find(({ id }) => id === card.payment.id).refundResponse, "검증용 안내");
+  const refund = { action: "refundCharge", paymentId: card.payment.id, reason: "부분 환불 검증" };
+  await Promise.all([admin.workspace({ ...refund, amount: 12000 }), admin.workspace({ ...refund, amount: 13000 })]);
+  const paymentState = await seller.workspace();
+  assert.equal(paymentState.payments.find(({ id }) => id === card.payment.id).refundedAmount, 25000);
+  assert.equal(paymentState.wallet.totalRefunded, 25000);
+  assert.equal(paymentState.wallet.balance, 320000 - 15000 - 99000 - 25000);
+
+  await seller.workspace({ action: "signOut" });
+  assert.equal((await seller.workspace()).user, null);
+  await seller.workspace(auth(sellerEmail, newPassword));
+  const inquiry = await seller.service({ action: "open", title: "문의 검증", body: "테스트 문의 내용", name: "검증 셀러", email: sellerEmail, category: "ads", code: randomUUID(), consent: true }, 201);
+  assert.equal((await admin.workspace()).admin.stats.pendingInquiries, 1);
+  await other.service({ action: "read", id: inquiry.id }, 404);
+  await admin.service({ action: "adminReply", id: inquiry.id, mode: "note", body: "내부 확인 기록" });
+  await admin.service({ action: "adminReply", id: inquiry.id, mode: "reply", body: "공개 답변입니다" });
+  assert.deepEqual((await seller.service({ action: "read", id: inquiry.id })).messages.map(({ author }) => author), ["visitor", "support"]);
+  const settings = { action: "document", kind: "terms", mode: "publish", body: "검증용 이용약관" };
+  await seller.service(settings, 403);
+  await admin.service(settings);
+  assert.match(await guest.request("/information/terms"), /검증용 이용약관/);
+  const notices = await admin.service({ action: "notice", mode: "publish", title: "검증용 공지", body: "공지 본문" });
+  assert.match(await guest.request(`/information/notices/${notices.notices[0].id}`), /공지 본문/);
+  await admin.workspace({ action: "setSellerAccess", sellerId, status: "suspended", reason: "검증용 접근 제한" });
+  assert.equal((await seller.workspace()).user, null);
+  assert.equal((await secondSession.workspace()).user, null);
+  await seller.workspace(auth(sellerEmail, newPassword), 403);
+  await admin.workspace({ action: "setSellerAccess", sellerId, status: "restored", reason: "검증용 접근 재개" });
+  const restored = await seller.workspace(auth(sellerEmail, newPassword));
+  assert.equal(restored.wallet.balance, paymentState.wallet.balance);
+  assert.equal((await admin.workspace()).admin.sellers.find(({ id }) => id === sellerId).accessHistory.length, 2);
+  assert.equal((await guest.workspace({ action: "demo", role: "seller" })).user.demo, true);
+  console.log("오래된 결제와 동시 환불, 문의·사이트 관리, 제한·재개 및 데이터 보존 검증 통과");
+}
+
+const qaRoot = resolve(".data");
+await mkdir(qaRoot, { recursive: true });
+const dataDir = await mkdtemp(join(await realpath(qaRoot), "workspace-verify-"));
+let app;
+try {
+  app = await startApp(dataDir, true);
+  await verify(app, dataDir);
+  await app.stop();
+  app = await startApp(dataDir, false);
+  const configured = client(app.base);
+  assert.equal((await configured.workspace(auth(adminEmail, adminPassword))).user.role, "admin");
+  assert.doesNotMatch(await configured.request("/login"), /테스트 계정으로 바로 로그인/);
+  await configured.workspace({ action: "demo", role: "admin" }, 403);
+  const persisted = await configured.workspace(auth(sellerEmail, newPassword));
+  assert.ok(persisted.campaigns.some(({ status }) => status === "completed"));
+  assert.equal(persisted.checkoutAvailable, false);
+  await configured.workspace({ action: "createCharge", method: "card", amount: 10000 }, 503);
+  console.log("프로덕션에서 테스트 도구 비활성화, 최고관리자 로그인 및 재시작 후 데이터 보존 검증 통과");
+} catch (error) {
+  if (app) console.error(app.logs());
+  throw error;
+} finally {
+  if (app) await app.stop();
+  if (dirname(dataDir) === await realpath(qaRoot) && basename(dataDir).startsWith("workspace-verify-")) {
+    await rm(dataDir, { recursive: true, maxRetries: 3 });
+  }
+}

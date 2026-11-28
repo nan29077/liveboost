@@ -38,6 +38,21 @@ export const plans = [
   { id: "premium", name: "PREMIUM", price: 799000, slots: 30, description: "여러 채널을 함께 운영하는 팀", benefits: ["다수 채널 관리", "전담 매니저"] },
 ];
 
+export type CatalogSetting = { id: string; price: number | null; enabled: boolean };
+export type Plan = typeof plans[number];
+
+export function currentCatalog(settings: CatalogSetting[], includePaused = false) {
+  const byId = new Map(settings.map((setting) => [setting.id, setting]));
+  function apply<T extends { id: string; price: number | null }>(items: T[]) {
+    return items.flatMap((item) => {
+      const setting = byId.get(item.id);
+      const enabled = setting?.enabled ?? true;
+      return enabled || includePaused ? [{ ...item, enabled, price: (setting?.price ?? item.price) as T["price"] }] : [];
+    });
+  }
+  return { offers: apply(offers), packages: apply(packages), plans: apply(plans) };
+}
+
 export const platforms = ["그립 (Grip)", "클릭메이트 (Clickmate)", "네이버 쇼핑라이브", "유튜브 (YouTube)", "틱톡 (TikTok)", "페이스북 (Facebook)", "인스타그램 (Instagram)", "카카오쇼핑라이브", "쿠팡 라이브", "11번가 LIVE11", "G마켓 G라이브", "SSG.LIVE", "배민쇼핑라이브", "네이버 치지직", "SOOP", "셀러브릭스", "자사몰·자체 송출", "기타"];
 export const clickTargetPerSlot = 1500;
 export const findOffer = (id: string) => [...offers, ...packages].find((offer) => offer.id === id);

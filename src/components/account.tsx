@@ -10,18 +10,20 @@ import { workspaceAction } from "./ui";
 import { Brand } from "./brand";
 
 
-export function AccountForm({ signup, next }: { signup: boolean; next: string }) {
+export function AccountForm({ signup, next, testTools }: { signup: boolean; next: string; testTools: boolean }) {
   const [selected, setSelected] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const router = useRouter();
+  const adminLogin = !signup && next.startsWith("/admin");
 
-  async function deliver(input: Record<string, unknown>, destination = next || "/dashboard") {
+  async function deliver(input: Record<string, unknown>) {
     setError("");
     setBusy(true);
     try {
-      await workspaceAction(input);
-      router.push(destination);
+      const result = await workspaceAction(input);
+      const admin = result.user?.role === "admin";
+      router.push(admin ? (adminLogin ? next : "/admin") : (adminLogin ? "/dashboard" : next || "/dashboard"));
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "잠시 후 다시 시도해 주세요.");
       setBusy(false);
@@ -48,41 +50,45 @@ export function AccountForm({ signup, next }: { signup: boolean; next: string })
     <main className="auth-content">
       <div className="auth-mobile-brand"><Brand /></div>
       <div className="auth-form-wrap">
-        <h1>{signup ? "라이브셀러 가입" : "셀러 로그인"}</h1>
-        <p className="subtle">{signup ? "계정을 만들고 현재 방송 중인 플랫폼을 등록하세요." : "가입한 이메일과 비밀번호로 셀러 센터를 이용하세요."}</p>
+        <h1>{signup ? "라이브셀러 가입" : adminLogin ? "최고관리자 로그인" : "라이브부스트 로그인"}</h1>
+        <p className="subtle">{signup ? "계정을 만들고 현재 방송 중인 플랫폼을 등록하세요." : "이메일과 비밀번호를 입력해 주세요."}</p>
         <form onSubmit={submit} className="stack">
           {signup && <label>셀러 이름<input name="name" placeholder="상점 또는 방송 이름" autoComplete="organization" maxLength={80} required /></label>}
           <div className={signup ? "field-pair" : "stack"}>
             <label>이메일<input type="email" name="email" autoComplete="username" placeholder="seller@example.com" maxLength={254} required /></label>
             <label>비밀번호<input type="password" name="password" autoComplete={signup ? "new-password" : "current-password"} placeholder={signup ? "10자 이상" : "비밀번호 입력"} minLength={10} maxLength={128} required /></label>
           </div>
-          {signup && <fieldset className="platform-field">
-            <legend>방송 플랫폼</legend>
-            <p className="subtle">사용하는 플랫폼을 모두 선택하세요.</p>
-            <div className="platform-options">{platforms.map((platform) =>
-              <label className={selected.includes(platform) ? "checked" : ""} key={platform}>
-                <input type="checkbox" checked={selected.includes(platform)} onChange={({ target }) =>
-                  setSelected((previous) => target.checked ? [...previous, platform] : previous.filter((item) => item !== platform))} />
-                <span className="checkmark"><Check size={12} aria-hidden /></span>{platform}
-              </label>
-            )}</div>
-            {selected.includes("기타") && <label className="other-field">기타 플랫폼 이름<input name="otherPlatform" placeholder="방송 플랫폼을 직접 입력하세요" maxLength={100} required /></label>}
-          </fieldset>}
+          {signup && <PlatformOptions selected={selected} onChange={setSelected} />}
           {error && <p className="form-error" role="alert">{error}</p>}
           <button type="submit" className="button primary full" disabled={busy}>{busy ? "처리 중…" : signup ? "라이브셀러로 가입하기" : "로그인"}</button>
         </form>
-        <p className="auth-switch">{signup ? "이미 계정이 있나요?" : "아직 계정이 없나요?"}{" "}<Link href={`${signup ? "/login" : "/signup"}${next ? `?next=${encodeURIComponent(next)}` : ""}`}>{signup ? "로그인" : "셀러 가입"}</Link></p>
-        {!signup && <section className="auth-demo" aria-labelledby="demo-title">
+        {!adminLogin && <p className="auth-switch">{signup ? "이미 계정이 있나요?" : "아직 계정이 없나요?"}{" "}<Link href={`${signup ? "/login" : "/signup"}${next ? `?next=${encodeURIComponent(next)}` : ""}`}>{signup ? "로그인" : "셀러 가입"}</Link></p>}
+        {!signup && testTools && <section className="auth-demo" aria-labelledby="demo-title">
           <div className="auth-demo-head"><FlaskConical size={18} aria-hidden /><strong id="demo-title">테스트 계정으로 바로 로그인</strong></div>
           <p>비밀번호 없이 화면과 기능을 확인할 수 있는 개발용 계정이에요.</p>
           <div className="demo-grid">
-            <button type="button" className="demo-button admin" onClick={() => void deliver({ action: "demo", role: "admin" }, "/admin")} disabled={busy}>
+            <button type="button" className="demo-button admin" onClick={() => void deliver({ action: "demo", role: "admin" })} disabled={busy}>
               <ShieldCheck size={24} aria-hidden /><span><b>최고관리자</b><small>검수·결제·셀러 관리</small></span></button>
-            <button type="button" className="demo-button seller" onClick={() => void deliver({ action: "demo", role: "seller" }, next && next !== "/admin" ? next : "/dashboard")} disabled={busy}>
+            <button type="button" className="demo-button seller" onClick={() => void deliver({ action: "demo", role: "seller" })} disabled={busy}>
               <Store size={24} aria-hidden /><span><b>라이브셀러</b><small>충전·광고 신청·성과</small></span></button>
           </div>
         </section>}
       </div>
     </main>
   </div>;
+}
+
+export function PlatformOptions({ selected, onChange, otherPlatform }: { selected: string[]; onChange: (values: string[]) => void; otherPlatform?: string }) {
+  return <fieldset className="platform-field">
+    <legend>방송 플랫폼</legend>
+    <p className="subtle">사용하는 플랫폼을 모두 선택하세요.</p>
+    <div className="platform-options">{platforms.map((platform) =>
+      <label className={selected.includes(platform) ? "checked" : ""} key={platform}>
+        <input type="checkbox" checked={selected.includes(platform)} onChange={({ target }) =>
+          onChange(target.checked ? [...selected, platform] : selected.filter((item) => item !== platform))} />
+        <span className="checkmark"><Check size={12} aria-hidden /></span>{platform}
+      </label>
+    )}</div>
+    {selected.includes("기타") && <label className="other-field">기타 플랫폼 이름<input name="otherPlatform" defaultValue={otherPlatform} maxLength={100} required /></label>}
+  </fieldset>;
 }

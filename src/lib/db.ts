@@ -96,6 +96,36 @@ const migrations: string[] = [
   );
   CREATE INDEX IF NOT EXISTS service_messages_ticket ON service_messages (ticketId, number);
   `,
+  // 4: 계정 상태, 방송 채널, 광고 이력과 판매 설정
+  `
+  ALTER TABLE sellers ADD COLUMN suspendedAt TEXT;
+  ALTER TABLE campaigns ADD COLUMN creativeUrl TEXT NOT NULL DEFAULT '';
+  CREATE TABLE seller_channels (
+    id TEXT PRIMARY KEY, ownerId TEXT NOT NULL REFERENCES sellers(id), name TEXT NOT NULL,
+    platform TEXT NOT NULL, otherPlatform TEXT NOT NULL, url TEXT NOT NULL,
+    createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL
+  );
+  CREATE INDEX seller_channels_owner ON seller_channels (ownerId, updatedAt);
+  CREATE TABLE campaign_history (
+    id INTEGER PRIMARY KEY, campaignId TEXT NOT NULL REFERENCES campaigns(id), status TEXT NOT NULL,
+    action TEXT NOT NULL CHECK (action IN ('status','edited','quotePaid','metrics')),
+    message TEXT NOT NULL, internalNote TEXT NOT NULL, actor TEXT NOT NULL, createdAt TEXT NOT NULL
+  );
+  CREATE INDEX campaign_history_campaign ON campaign_history (campaignId, id);
+  INSERT INTO campaign_history (campaignId,status,action,message,internalNote,actor,createdAt)
+    SELECT id,'requested','status','','','',createdAt FROM campaigns WHERE createdAt <> '';
+  CREATE TABLE seller_status_history (
+    id INTEGER PRIMARY KEY, sellerId TEXT NOT NULL REFERENCES sellers(id), action TEXT NOT NULL
+      CHECK (action IN ('suspended','restored')), reason TEXT NOT NULL, actor TEXT NOT NULL, createdAt TEXT NOT NULL
+  );
+  CREATE INDEX seller_status_history_seller ON seller_status_history (sellerId, id);
+  CREATE TABLE catalog_settings (
+    id TEXT PRIMARY KEY, enabled INTEGER NOT NULL CHECK (enabled IN (0,1)),
+    price INTEGER CHECK (price IS NULL OR price > 0), updatedAt TEXT NOT NULL
+  );
+  `,
+  // 5: 셀러에게 공개되는 환불 반려 사유
+  `ALTER TABLE payments ADD COLUMN refundResponse TEXT NOT NULL DEFAULT '';`,
 ];
 
 export function db() {

@@ -1,7 +1,8 @@
 import Image from "next/image";
 import Link from "next/link";
 import { Layers3, Radio, Ticket } from "lucide-react";
-import { clickTargetPerSlot, number, offers, packages, plans, won } from "@/lib/catalog";
+import { clickTargetPerSlot, currentCatalog, number, won, type Plan } from "@/lib/catalog";
+import { catalogSettings } from "@/lib/catalog-store";
 import { productNavigation } from "@/lib/public-guide";
 import { OfferCard } from "./offer-card";
 import { PublicHeader } from "./public-header";
@@ -31,10 +32,10 @@ export const productPages = {
 export type ProductPage = keyof typeof productPages;
 
 const choices = [
-  { Icon: Radio, color: "blue", href: "/products/ads", name: "개별 광고", count: offers.length, detail: "하나의 방송에 필요한 홍보부터 시작하고 싶은 라이브셀러" },
-  { Icon: Layers3, color: "violet", href: "/products/packages", name: "방송 패키지", count: packages.length, detail: "방송 예고와 구매 유도를 함께 준비하는 라이브셀러" },
-  { Icon: Ticket, color: "green", href: "/products/membership", name: "월정액 슬롯", count: plans.length, detail: "매주 방송하며 광고 일정을 미리 배정하고 싶은 라이브셀러" },
-];
+  { Icon: Radio, color: "blue", href: "/products/ads", name: "개별 광고", group: "offers", detail: "하나의 방송에 필요한 홍보부터 시작하고 싶은 라이브셀러" },
+  { Icon: Layers3, color: "violet", href: "/products/packages", name: "방송 패키지", group: "packages", detail: "방송 예고와 구매 유도를 함께 준비하는 라이브셀러" },
+  { Icon: Ticket, color: "green", href: "/products/membership", name: "월정액 슬롯", group: "plans", detail: "매주 방송하며 광고 일정을 미리 배정하고 싶은 라이브셀러" },
+] as const;
 const categories = [
   { name: "사전 홍보", detail: "방송 날짜와 특가 혜택을 먼저 알려 시작 전에 관심 고객을 모아요." },
   { name: "방송 유입", detail: "라이브가 시작되는 시간에 맞춰 방송이나 쇼핑 페이지 방문을 유도해요." },
@@ -42,7 +43,7 @@ const categories = [
   { name: "구매 전환", detail: "방송 전용 혜택을 알리고 상품 구매나 재방문을 유도해요." },
 ];
 
-function MonthlyPlans() {
+function MonthlyPlans({ plans }: { plans: Plan[] }) {
   return <section className="guide-section">
     <header><h2>방송 횟수로 요금제 비교</h2><p>한 방송에 여러 슬롯을 배정할 수 있어요.</p></header>
     <div className="guide-plan-list">{plans.map((plan) => <article className="card plan-card" key={plan.id}>
@@ -55,6 +56,8 @@ function MonthlyPlans() {
 }
 
 export function ProductGuide({ page }: { page: ProductPage }) {
+  const catalog = currentCatalog(catalogSettings());
+  const { offers, packages, plans } = catalog;
   const { name, title, description, image } = productPages[page];
   const path = page === "all" ? "/products" : `/products/${page}`;
   return <GuidePage path={path} title={title} description={description} label={`라이브커머스 광고 · ${name}`} image={image}>
@@ -62,20 +65,25 @@ export function ProductGuide({ page }: { page: ProductPage }) {
       {productNavigation.map((item) => <Link href={item.href} key={item.href} aria-current={path === item.href ? "page" : undefined}>{item.title}</Link>)}
     </nav>
     {page === "all" && <>
-      <div className="guide-category-layout">{choices.map(({ Icon, color, href, name, count, detail }) => <article className="card guide-choice" key={href}>
-        <span className={`offer-icon ${color}`}><Icon size={23} aria-hidden /></span><h2>{name} {count}종</h2><p>{detail}</p>
+      <div className="guide-category-layout">{choices.map(({ Icon, color, href, name, group, detail }) => <article className="card guide-choice" key={href}>
+        <span className={`offer-icon ${color}`}><Icon size={23} aria-hidden /></span><h2>{name} {catalog[group].length}종</h2><p>{detail}</p>
         <Link className="button soft" href={href}>{name} 보기</Link>
       </article>)}</div>
       <section className="card guide-footer-cta"><div><h2>광고 예산을 정하고 있나요?</h2><p>다음 방송의 객단가와 전환율을 입력해 예상 손익을 확인하세요.</p></div><Link className="button primary" href="/calculator">성과 계산하기</Link></section>
     </>}
-    {page === "ads" && categories.map(({ name, detail }) => <section className="guide-section" key={name}>
-      <header><h2>{name}</h2><p>{detail}</p></header>
-      <div className="guide-product-list">{offers.filter((offer) => offer.category === name).map((offer) => <OfferCard offer={offer} heading="h3" key={offer.id} />)}</div>
-    </section>)}
-    {page === "packages" && <section className="guide-section"><header><h2>라이브 방송 패키지 4종</h2><p>첫 광고, 정기 방송, 구매 전환, 대형 행사에 맞춰 구성을 비교하세요.</p></header>
+    {page === "ads" && categories.map(({ name, detail }) => {
+      const matching = offers.filter((offer) => offer.category === name);
+      return matching.length > 0 && <section className="guide-section" key={name}>
+        <header><h2>{name}</h2><p>{detail}</p></header>
+        <div className="guide-product-list">{matching.map((offer) => <OfferCard offer={offer} heading="h3" key={offer.id} />)}</div>
+      </section>;
+    })}
+    {page === "packages" && packages.length > 0 && <section className="guide-section"><header><h2>라이브 방송 패키지 {packages.length}종</h2><p>첫 광고, 정기 방송, 구매 전환, 대형 행사에 맞춰 구성을 비교하세요.</p></header>
       <div className="guide-product-list">{packages.map((offer) => <OfferCard offer={offer} heading="h3" key={offer.id} />)}</div>
     </section>}
-    {page === "membership" && <MonthlyPlans />}
-    {page !== "all" && <p className="guide-note">표시 가격·구성·클릭 수는 기획 기준이에요. 클릭 목표는 시청자 또는 구매자 수와 달라요.</p>}
+    {page === "membership" && plans.length > 0 && <MonthlyPlans plans={plans} />}
+    {((page === "ads" && !offers.length) || (page === "packages" && !packages.length) || (page === "membership" && !plans.length))
+      && <p className="guide-note">현재 신청할 수 있는 상품이 없어요.</p>}
+    {page !== "all" && <p className="guide-note">광고 클릭 목표는 시청자 또는 구매자 수와 달라요.</p>}
   </GuidePage>;
 }

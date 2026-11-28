@@ -1,7 +1,10 @@
+import type { CatalogSetting } from "./catalog";
+
 export type Status = "requested" | "approved" | "scheduled" | "live" | "completed" | "rejected" | "cancelled";
 export type Billing = "none" | "unpaid" | "held" | "captured" | "released";
 export type Role = "seller" | "admin";
-export const sections = ["dashboard", "wallet", "catalog", "membership", "apply", "schedule", "calculator", "profile"] as const;
+
+export const sections = ["dashboard", "wallet", "catalog", "membership", "apply", "schedule", "calculator", "profile", "channels"] as const;
 export type Section = typeof sections[number];
 export const adminTabs = ["overview", "campaigns", "sellers", "payments", "ledger", "products", "integrations", "site", "inquiries"] as const;
 export type AdminTab = typeof adminTabs[number];
@@ -13,6 +16,7 @@ export type Campaign = {
   channelUrl: string;
   startsAt: string;
   notes: string;
+  creativeUrl: string;
   offerName: string;
   price: number | null;
   clickTarget: number | null;
@@ -29,7 +33,15 @@ export type Campaign = {
   revenue: number | null;
   sellerName?: string;
   ownerId?: string;
+  history: CampaignHistory[];
 };
+
+export type CampaignHistory = {
+  id: number; status: Status; action: "status" | "edited" | "quotePaid" | "metrics";
+  message: string; createdAt: string; internalNote?: string; actor?: string;
+};
+export type Channel = { id: string; name: string; platform: string; otherPlatform: string; url: string };
+export type SellerStatusEvent = { id: number; action: "suspended" | "restored"; reason: string; actor: string; createdAt: string };
 
 export type Membership = { name: string; slots: number; remaining: number; expiresAt: string };
 export type Wallet = { balance: number; held: number; totalCharged: number; totalSpent: number; totalRefunded: number; totalAdjusted: number };
@@ -46,6 +58,7 @@ export type Payment = {
   refundedAmount: number;
   refundRequestedAt: string | null;
   refundReason: string;
+  refundResponse: string;
   virtualAccount: { bank: string; accountNumber: string; holder: string; dueAt: string } | null;
   receiptUrl: string | null;
   failReason: string;
@@ -85,6 +98,8 @@ export type SellerSummary = {
   activeCampaigns: number;
   membership: string | null;
   demo: boolean;
+  suspendedAt: string | null;
+  accessHistory: SellerStatusEvent[];
 };
 
 export type AdminData = {
@@ -101,10 +116,13 @@ export type AdminData = {
     live: number;
     refundRequests: number;
     waitingDeposit: number;
+    pendingInquiries: number;
+    overdueCampaigns: number;
   };
   daily: { date: string; charged: number; spent: number }[];
   sellers: SellerSummary[];
   payments: Payment[];
+  pendingPayments: Payment[];
   ledger: LedgerEntry[];
   campaigns: Campaign[];
   gateway: { id: string; name: string; testMode: boolean; methods: string[] };
@@ -114,15 +132,26 @@ export type AdminData = {
 export type Workspace = {
   user: { role: Role; name: string; email: string; platforms: string[]; otherPlatform: string; demo: boolean } | null;
   campaigns: Campaign[];
+  channels: Channel[];
+  catalog: CatalogSetting[];
   membership: Membership | null;
   wallet: Wallet | null;
   payments: Payment[];
   ledger: LedgerEntry[];
   admin: AdminData | null;
   testTools: boolean;
+  checkoutAvailable: boolean;
 };
 
-export const emptyWorkspace: Workspace = { user: null, campaigns: [], membership: null, wallet: null, payments: [], ledger: [], admin: null, testTools: false };
+export const emptyWorkspace: Workspace = { user: null, campaigns: [], channels: [], catalog: [], membership: null, wallet: null, payments: [], ledger: [], admin: null, testTools: false, checkoutAvailable: false };
+
+export function seoulDateTimeInput(iso: string) {
+  return new Date(Date.parse(iso) + 9 * 3600000).toISOString().slice(0, 16);
+}
+
+export function campaignNeedsAttention(campaign: Pick<Campaign, "status" | "startsAt">, now: string) {
+  return (campaign.status === "requested" || campaign.status === "approved" || campaign.status === "scheduled") && campaign.startsAt <= now;
+}
 
 export const statusLabel: Record<Status, string> = {
   requested: "검수 대기",

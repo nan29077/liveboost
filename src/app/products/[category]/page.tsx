@@ -6,9 +6,7 @@ const categories = ["ads", "packages", "membership"] as const;
 type Category = Exclude<ProductPage, "all">;
 type Props = { params: Promise<{ category: string }> };
 
-export function generateStaticParams() {
-  return categories.map((category) => ({ category }));
-}
+export const dynamic = "force-dynamic";
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { category } = await params;

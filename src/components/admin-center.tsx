@@ -7,14 +7,15 @@ import {
   AlertTriangle, BadgeDollarSign, BookOpenCheck, CircleDollarSign, ClipboardCheck, CreditCard, Gauge, Layers3, Link2,
   PlugZap, Radio, ReceiptText, RotateCcw, Search, ShieldCheck, Users, Wallet, FileText, MessageCircle,
 } from "lucide-react";
-import { clickTargetPerSlot, number, offerPrice, offers, packages, plans, won } from "@/lib/catalog";
+import { clickTargetPerSlot, currentCatalog, number, offerPrice, won, type CatalogSetting } from "@/lib/catalog";
 import { paymentMethodLabel, type PaymentMethod } from "@/lib/payments/gateway";
 import {
-  billingLabel, ledgerLabel, ledgerSign, paymentStatusLabel, statusLabel,
+  billingLabel, campaignNeedsAttention, ledgerLabel, ledgerSign, paymentStatusLabel, statusLabel,
   type AdminData, type AdminTab, type Campaign, type LedgerType, type Payment, type SellerSummary, type Status,
 } from "@/lib/workspace";
 import { AppShell, type NavGroup } from "./app-shell";
 import { InquiryAdmin, WebsiteSettings } from "./admin-service";
+import { CampaignHistory } from "./campaign-details";
 import { Bars, dateTime, Empty, fullDate, Heading, krw, Notices, shortWon, Stat, type Update, useWorkspace } from "./ui";
 
 function adminNav(data: AdminData | null): NavGroup[] {
@@ -34,7 +35,7 @@ function adminNav(data: AdminData | null): NavGroup[] {
     ] },
     { title: "사이트 · 고객지원", items: [
       { href: "/admin/site", name: "사이트 정보 관리", icon: FileText },
-      { href: "/admin/inquiries", name: "문의 관리", icon: MessageCircle },
+      { href: "/admin/inquiries", name: "문의 관리", icon: MessageCircle, badge: data?.stats.pendingInquiries || undefined },
     ] },
   ];
 }
@@ -51,15 +52,17 @@ function SearchBox({ value, onChange, placeholder }: { value: string; onChange: 
 function Overview({ data }: { data: AdminData }) {
   const { stats } = data;
   const queue = data.campaigns.filter(({ status }) => status === "requested").slice(0, 5);
-  const refunds = data.payments.filter(({ refundRequestedAt }) => refundRequestedAt).slice(0, 5);
+  const refunds = data.pendingPayments.filter(({ refundRequestedAt }) => refundRequestedAt).slice(0, 5);
   const chart = data.daily.map(({ date, charged, spent }) => ({ label: `${Number(date.slice(5, 7))}/${Number(date.slice(8))}`, values: [charged, spent] }));
   const sum14 = data.daily.reduce((total, day) => ({ charged: total.charged + day.charged, spent: total.spent + day.spent }), { charged: 0, spent: 0 });
   return <>
     <Heading title="운영 대시보드" description="충전, 광고비 소진, 검수 대기와 환불 요청을 한곳에서 관리하세요.">
       <Link href="/admin/campaigns" className="button primary"><ClipboardCheck size={18} aria-hidden />검수 대기 {stats.pendingReview}건</Link>
     </Heading>
-    {(stats.refundRequests > 0 || stats.waitingDeposit > 0) && <Link href="/admin/payments" className="alert-strip warn"><AlertTriangle size={18} aria-hidden />
+    {(stats.refundRequests > 0 || stats.waitingDeposit > 0) && <Link href={stats.refundRequests ? "/admin/payments?filter=refund" : "/admin/payments?filter=waiting"} className="alert-strip warn"><AlertTriangle size={18} aria-hidden />
       처리할 환불 요청 {stats.refundRequests}건 · 가상계좌 입금 대기 {stats.waitingDeposit}건</Link>}
+    {stats.overdueCampaigns > 0 && <Link href="/admin/campaigns?filter=overdue" className="alert-strip warn"><AlertTriangle size={18} aria-hidden />방송 시각이 지난 미집행 광고 {stats.overdueCampaigns}건</Link>}
+    {stats.pendingInquiries > 0 && <Link href="/admin/inquiries" className="alert-strip"><MessageCircle size={18} aria-hidden />처리가 필요한 문의 {stats.pendingInquiries}건</Link>}
     <div className="stats-grid">
       <Stat icon={Users} label="가입 셀러" value={`${number(stats.sellers)}명`} hint={`최근 7일 +${stats.newSellers7d}명`} />
       <Stat icon={CircleDollarSign} label="누적 충전" value={`${shortWon(stats.charged)}원`} hint={`최근 30일 ${krw(stats.charged30d)}`} tone="green" />
@@ -80,7 +83,7 @@ function Overview({ data }: { data: AdminData }) {
         </li>)}</ul> : <p className="subtle">검수할 신청이 없어요.</p>}
       </section>
       <section className="card panel">
-        <div className="panel-head"><h2>환불 요청</h2><Link className="inline-link" href="/admin/payments">결제 관리</Link></div>
+        <div className="panel-head"><h2>환불 요청</h2><Link className="inline-link" href="/admin/payments?filter=refund">환불 요청 보기</Link></div>
         {refunds.length ? <ul className="timeline">{refunds.map((item) => <li key={item.id}>
           <time>{dateTime(item.refundRequestedAt!)}</time>
           <div><strong>{item.sellerName} · {krw(item.amount - item.refundedAmount)}</strong><span>{item.refundReason}</span></div>
@@ -119,7 +122,7 @@ function AdminCampaign({ campaign, busy, update }: { campaign: Campaign; busy: b
     event.preventDefault();
     if (!pending) return;
     const form = new FormData(event.currentTarget);
-    const input: Record<string, unknown> = { action: "changeStatus", id: campaign.id, status: pending[0], memo: String(form.get("memo") ?? "") };
+    const input: Record<string, unknown> = { action: "changeStatus", id: campaign.id, status: pending[0], expectedRevision: campaign.history[0]?.id ?? 0, memo: String(form.get("memo") ?? "") };
     if (needsPrice) input.price = Number(form.get("price"));
     if (await update(input, { success: `${pending[1]} 처리했어요.` })) setPending(null);
   }
@@ -140,16 +143,18 @@ function AdminCampaign({ campaign, busy, update }: { campaign: Campaign; busy: b
       <p>{campaign.slots ? `슬롯 ${campaign.slots}개` : campaign.price === null ? "견적 필요" : won(campaign.price)}</p></div></div>
     <details><summary>신청 상세</summary><div className="campaign-details">
       <a className="inline-link" href={campaign.channelUrl} target="_blank" rel="noreferrer">{campaign.channelUrl}</a>
+      {campaign.creativeUrl && <a className="inline-link" href={campaign.creativeUrl} target="_blank" rel="noreferrer">광고 소재 열기</a>}
       {campaign.notes && <p>요청 사항 · {campaign.notes}</p>}
       <p>신청 {campaign.createdAt ? dateTime(campaign.createdAt) : "—"} · 예치 {krw(campaign.chargedAmount)}{campaign.clickTarget ? ` · 클릭 목표 ${number(campaign.clickTarget)}회` : ""}</p>
       {campaign.providerReference && <p className="mono">매체 예약번호 {campaign.providerReference}</p>}
       {campaign.adminMemo && <p>관리자 메모 · {campaign.adminMemo}</p>}
       <dl className="metrics">{metrics.map(([field, label]) => <div key={field}><dt>{label}</dt><dd>{campaign[field] === null ? "미등록" : field === "revenue" ? won(campaign[field]!) : number(campaign[field]!)}</dd></div>)}</dl>
+      <CampaignHistory campaign={campaign} admin />
     </div></details>
     <div className="button-row">
       {(steps[campaign.status] ?? []).map(([status, label]) => {
-        const blocked = status === "scheduled" && campaign.billing === "unpaid";
-        return <button key={status} disabled={busy || blocked} title={blocked ? "셀러 결제 후 예약할 수 있어요" : undefined}
+        const blocked = status === "scheduled" && (campaign.billing === "unpaid" || campaign.startsAt <= new Date().toISOString());
+        return <button key={status} disabled={busy || blocked} title={blocked ? "결제와 방송 시각을 확인해 주세요" : undefined}
           className={`button compact ${status === "rejected" || status === "cancelled" ? "outline" : "soft"}`} onClick={() => setPending([status, label])}>{label}</button>;
       })}
       {campaign.status === "approved" && campaign.billing === "unpaid" && <span className="subtle small">셀러 견적 결제 대기</span>}
@@ -159,8 +164,8 @@ function AdminCampaign({ campaign, busy, update }: { campaign: Campaign; busy: b
       <strong>{pending[1]}할까요?</strong>
       {pending[0] === "live" && campaign.billing === "held" && <span>셀러 예치금 {krw(campaign.chargedAmount)}이 광고비로 확정 차감돼요.</span>}
       {needsMemo && campaign.billing === "held" && <span>예치금 {krw(campaign.chargedAmount)}이 셀러 충전금으로 반환돼요.</span>}
-      {needsPrice && <label>견적 광고비 (원)<input name="price" type="number" min={1000} step={1000} required placeholder="예: 300000" /></label>}
-      <label>{needsMemo ? "사유 (셀러에게 표시)" : "메모 (선택)"}<input name="memo" maxLength={300} required={pending[0] === "rejected"} /></label>
+      {needsPrice && <label>견적 광고비 (원)<input name="price" type="number" min={1000} max={100000000} step={1} required placeholder="예: 300000" /></label>}
+      <label>{needsMemo ? "사유 (셀러에게 표시)" : "관리자 메모 (선택)"}<input name="memo" maxLength={300} required={needsMemo} /></label>
       <div className="button-row"><button className="button primary compact" disabled={busy}>확인</button><button type="button" className="button outline compact" onClick={() => setPending(null)}>돌아가기</button></div>
     </form>}
     {metric && <form className="stack metrics-form" onSubmit={saveMetrics}>
@@ -170,14 +175,25 @@ function AdminCampaign({ campaign, busy, update }: { campaign: Campaign; busy: b
   </article>;
 }
 
-function Campaigns({ data, busy, update }: { data: AdminData; busy: boolean; update: Update }) {
-  const [tab, setTab] = useState<Status | "all">("requested");
+function Campaigns({ data, busy, update, initialFilter, sellerId }: { data: AdminData; busy: boolean; update: Update; initialFilter?: string; sellerId?: string }) {
+  type Filter = Status | "all" | "overdue";
+  const seller = data.sellers.find(({ id }) => id === sellerId);
+  const [tab, setTab] = useState<Filter>(seller ? "all" : initialFilter === "overdue" ? "overdue" : "requested");
   const [query, setQuery] = useState("");
-  const counts = data.campaigns.reduce<Record<string, number>>((all, { status }) => ({ ...all, [status]: (all[status] ?? 0) + 1 }), {});
-  const visible = data.campaigns.filter(({ status, title, sellerName, offerName }) => (tab === "all" || status === tab) && matches(query, title, sellerName, offerName));
-  const tabs: [Status | "all", string][] = [["requested", "검수 대기"], ["approved", "승인"], ["scheduled", "예약 완료"], ["live", "집행 중"], ["completed", "완료"], ["rejected", "반려"], ["cancelled", "취소"], ["all", "전체"]];
+  const now = new Date().toISOString();
+  const source = seller ? data.campaigns.filter(({ ownerId }) => ownerId === seller.id) : data.campaigns;
+  const counts: Record<string, number> = { overdue: 0 };
+  for (const item of source) {
+    counts[item.status] = (counts[item.status] ?? 0) + 1;
+    if (campaignNeedsAttention(item, now)) counts.overdue += 1;
+  }
+  const visible = source.filter((item) => (tab === "all" || item.status === tab || (tab === "overdue" && campaignNeedsAttention(item, now))) &&
+    matches(query.trim(), item.title, item.sellerName, item.offerName, item.platform));
+  const tabs: [Filter, string][] = [["requested", "검수 대기"], ["overdue", "방송 시각 경과"], ["approved", "승인"], ["scheduled", "예약 완료"], ["live", "집행 중"], ["completed", "완료"], ["rejected", "반려"], ["cancelled", "취소"], ["all", "전체"]];
   return <>
-    <Heading title="광고 검수 · 집행" description="승인 → 매체 예약 → 집행 시작(광고비 차감) → 완료 순서로 진행해요." />
+    <Heading title="광고 검수 · 집행" description={seller ? `${seller.name} 셀러의 광고를 보고 있어요.` : "승인 → 매체 예약 → 집행 시작(광고비 차감) → 완료 순서로 진행해요."}>
+      {seller && <Link className="button soft" href="/admin/campaigns">전체 셀러 보기</Link>}
+    </Heading>
     <div className="toolbar">
       <div className="filters scroll-x">{tabs.map(([id, label]) => <button key={id} aria-pressed={tab === id} onClick={() => setTab(id)}>{label}{id !== "all" && counts[id] ? ` ${counts[id]}` : ""}</button>)}</div>
       <SearchBox value={query} onChange={setQuery} placeholder="방송명·셀러·상품 검색" />
@@ -190,27 +206,37 @@ function Campaigns({ data, busy, update }: { data: AdminData; busy: boolean; upd
 /* ---------------- 셀러 관리 ---------------- */
 
 function SellerRow({ seller, busy, update }: { seller: SellerSummary; busy: boolean; update: Update }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState<"wallet" | "access" | null>(null);
   async function adjust(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const amount = Number(form.get("amount")) * (form.get("direction") === "debit" ? -1 : 1);
     if (await update({ action: "adjustWallet", sellerId: seller.id, amount, memo: String(form.get("memo") ?? "") }, { success: "충전금을 조정했어요." })) {
-      event.currentTarget?.reset?.();
-      setOpen(false);
+      setOpen(null);
     }
+  }
+  async function updateAccess(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const reason = new FormData(event.currentTarget).get("reason");
+    const status = seller.suspendedAt ? "restored" : "suspended";
+    if (await update({ action: "setSellerAccess", sellerId: seller.id, status, reason },
+      { success: seller.suspendedAt ? "셀러 계정의 이용을 재개했어요." : "셀러 계정의 이용을 제한했어요." })) setOpen(null);
   }
   return <>
     <tr>
-      <td data-label="셀러"><b>{seller.name}</b>{seller.demo && <span className="status">테스트</span>}<small className="block">{seller.email}</small></td>
+      <td data-label="셀러"><b>{seller.name}</b>{seller.demo && <span className="status">테스트</span>}
+        {seller.suspendedAt && <span className="status rejected">이용 제한</span>}<small className="block">{seller.email}</small></td>
       <td data-label="플랫폼"><small>{seller.platforms.slice(0, 3).join(", ")}{seller.platforms.length > 3 ? ` 외 ${seller.platforms.length - 3}` : ""}</small></td>
       <td data-label="충전금"><b>{krw(seller.balance)}</b><small className="block">예치 {krw(seller.held)}</small></td>
       <td data-label="누적 충전 · 소진">{krw(seller.charged)}<small className="block">소진 {krw(seller.spent)}</small></td>
-      <td data-label="광고">{seller.activeCampaigns}/{seller.campaigns}건<small className="block">{seller.membership ?? "멤버십 없음"}</small></td>
+      <td data-label="광고"><Link className="inline-link" href={`/admin/campaigns?seller=${seller.id}`}>{seller.activeCampaigns}/{seller.campaigns}건</Link><small className="block">{seller.membership ?? "멤버십 없음"}</small></td>
       <td data-label="가입일">{seller.createdAt ? dateTime(seller.createdAt) : "—"}</td>
-      <td data-label="관리"><button className="button soft compact" onClick={() => setOpen(!open)}>{open ? "닫기" : "충전금 조정"}</button></td>
+      <td data-label="관리"><div className="button-row">
+        <button className="button soft compact" aria-expanded={open === "wallet"} onClick={() => setOpen(open === "wallet" ? null : "wallet")}>충전금 조정</button>
+        {!seller.demo && <button className="button outline compact" aria-expanded={open === "access"} onClick={() => setOpen(open === "access" ? null : "access")}>계정 관리</button>}
+      </div></td>
     </tr>
-    {open && <tr className="expand-row"><td colSpan={7}>
+    {open === "wallet" && <tr className="expand-row"><td colSpan={7}>
       <form className="adjust-form" onSubmit={adjust}>
         <label>구분<select name="direction"><option value="credit">지급 (+)</option><option value="debit">차감 (−)</option></select></label>
         <label>금액 (원)<input name="amount" type="number" min={1} max={10000000} required /></label>
@@ -218,15 +244,38 @@ function SellerRow({ seller, busy, update }: { seller: SellerSummary; busy: bool
         <button className="button primary compact" disabled={busy}>적용</button>
       </form>
     </td></tr>}
+    {open === "access" && <tr className="expand-row"><td colSpan={7}>
+      <div className="stack">
+        <form className="stack" onSubmit={updateAccess}>
+          <strong>{seller.suspendedAt ? "계정 이용 재개" : "계정 이용 제한"}</strong>
+          {!seller.suspendedAt && <p className="subtle">셀러의 로그인 세션이 종료돼요. 이미 접수된 광고와 충전금은 운영 화면에서 계속 관리할 수 있어요.</p>}
+          <label>처리 사유 <small>관리자 전용</small><input name="reason" maxLength={300} required /></label>
+          <div className="button-row">
+            <button className="button primary compact" disabled={busy}>{seller.suspendedAt ? "이용 재개 적용" : "이용 제한 적용"}</button>
+            <button className="button outline compact" type="button" onClick={() => setOpen(null)}>닫기</button>
+          </div>
+        </form>
+        {seller.accessHistory.length > 0 && <details><summary>계정 처리 기록</summary><ul className="timeline">{seller.accessHistory.map((item) => <li key={item.id}>
+          <time>{fullDate(item.createdAt)}</time><div><strong>{item.action === "suspended" ? "이용 제한" : "이용 재개"}</strong><span>{item.actor} · {item.reason}</span></div>
+        </li>)}</ul></details>}
+      </div>
+    </td></tr>}
   </>;
 }
 
 function Sellers({ data, busy, update }: { data: AdminData; busy: boolean; update: Update }) {
   const [query, setQuery] = useState("");
-  const sellers = data.sellers.filter(({ name, email, platforms }) => matches(query, name, email, platforms.join(" ")));
+  const [access, setAccess] = useState("all");
+  const sellers = data.sellers.filter(({ name, email, platforms, suspendedAt }) =>
+    (access === "all" || (access === "limited" ? Boolean(suspendedAt) : !suspendedAt)) && matches(query.trim(), name, email, platforms.join(" ")));
   return <>
     <Heading title="셀러 관리" description="셀러별 충전금, 광고 현황을 확인하고 보상·정정이 필요하면 충전금을 조정하세요." />
-    <div className="toolbar"><span className="subtle">전체 {data.sellers.length}명</span><SearchBox value={query} onChange={setQuery} placeholder="이름·이메일·플랫폼 검색" /></div>
+    <div className="toolbar">
+      <label className="inline-select">계정 상태<select value={access} onChange={(event) => setAccess(event.target.value)}>
+        <option value="all">전체 {data.sellers.length}명</option><option value="active">이용 중</option><option value="limited">이용 제한</option>
+      </select></label>
+      <SearchBox value={query} onChange={setQuery} placeholder="이름·이메일·플랫폼 검색" />
+    </div>
     {sellers.length ? <div className="table-wrap card"><table className="data-table">
       <thead><tr><th>셀러</th><th>플랫폼</th><th>충전금</th><th>누적 충전 · 소진</th><th>광고</th><th>가입일</th><th>관리</th></tr></thead>
       <tbody>{sellers.map((seller) => <SellerRow key={seller.id} seller={seller} busy={busy} update={update} />)}</tbody>
@@ -237,13 +286,18 @@ function Sellers({ data, busy, update }: { data: AdminData; busy: boolean; updat
 /* ---------------- 결제 · 환불 ---------------- */
 
 function PaymentRow({ payment, busy, update }: { payment: Payment; busy: boolean; update: Update }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState<"refund" | "reject" | null>(null);
   const refundable = payment.amount - payment.refundedAmount;
   const canRefund = payment.status === "paid" || payment.status === "partial_refunded";
   async function refund(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    if (await update({ action: "refundCharge", paymentId: payment.id, amount: Number(form.get("amount")), reason: String(form.get("reason") ?? "") }, { success: "PG 환불을 완료했어요." })) setOpen(false);
+    if (await update({ action: "refundCharge", paymentId: payment.id, amount: Number(form.get("amount")), reason: String(form.get("reason") ?? "") }, { success: "PG 환불을 완료했어요." })) setOpen(null);
+  }
+  async function reject(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const memo = new FormData(event.currentTarget).get("memo");
+    if (await update({ action: "rejectRefund", paymentId: payment.id, memo }, { success: "환불 요청을 반려했어요." })) setOpen(null);
   }
   return <>
     <tr className={payment.refundRequestedAt ? "highlight" : ""}>
@@ -253,13 +307,14 @@ function PaymentRow({ payment, busy, update }: { payment: Payment; busy: boolean
       <td data-label="금액"><b>{krw(payment.amount)}</b>{payment.refundedAmount > 0 && <small className="block">환불 {krw(payment.refundedAmount)}</small>}</td>
       <td data-label="상태"><span className={`status pay-${payment.status}`}>{paymentStatusLabel[payment.status]}</span>
         {payment.refundRequestedAt && <small className="block warn-text">환불 요청: {payment.refundReason}</small>}
+        {payment.refundResponse && <small className="block">반려 사유: {payment.refundResponse}</small>}
         {payment.status === "failed" && payment.failReason && <small className="block">{payment.failReason}</small>}</td>
       <td data-label="관리"><div className="button-row">
-        {canRefund && <button className="button outline compact" onClick={() => setOpen(!open)}><RotateCcw size={15} aria-hidden />{open ? "닫기" : "환불"}</button>}
-        {payment.refundRequestedAt && <button className="button soft compact" disabled={busy} onClick={() => update({ action: "rejectRefund", paymentId: payment.id }, { success: "환불 요청을 반려했어요." })}>요청 반려</button>}
+        {canRefund && <button className="button outline compact" aria-expanded={open === "refund"} onClick={() => setOpen(open === "refund" ? null : "refund")}><RotateCcw size={15} aria-hidden />환불</button>}
+        {payment.refundRequestedAt && <button className="button soft compact" disabled={busy} aria-expanded={open === "reject"} onClick={() => setOpen(open === "reject" ? null : "reject")}>요청 반려</button>}
       </div></td>
     </tr>
-    {open && <tr className="expand-row"><td colSpan={6}>
+    {open === "refund" && <tr className="expand-row"><td colSpan={6}>
       <form className="adjust-form" onSubmit={refund}>
         <label>환불 금액 (원)<input name="amount" type="number" min={1} max={refundable} defaultValue={refundable} required /></label>
         <label className="grow">사유<input name="reason" maxLength={300} defaultValue={payment.refundReason} placeholder="환불 사유" /></label>
@@ -267,11 +322,17 @@ function PaymentRow({ payment, busy, update }: { payment: Payment; busy: boolean
       </form>
       <p className="small-note">셀러의 사용 가능 충전금에서 먼저 회수한 뒤 PG 취소를 요청해요. 충전금이 부족하면 환불되지 않아요.</p>
     </td></tr>}
+    {open === "reject" && <tr className="expand-row"><td colSpan={6}>
+      <form className="adjust-form" onSubmit={reject}>
+        <label className="grow">반려 사유 <small>셀러에게 표시</small><input name="memo" maxLength={300} required /></label>
+        <button className="button primary compact" disabled={busy}>사유를 저장하고 반려</button>
+      </form>
+    </td></tr>}
   </>;
 }
 
-function Payments({ data, busy, update }: { data: AdminData; busy: boolean; update: Update }) {
-  const [tab, setTab] = useState("all");
+function Payments({ data, busy, update, initialFilter }: { data: AdminData; busy: boolean; update: Update; initialFilter?: string }) {
+  const [tab, setTab] = useState(initialFilter === "refund" || initialFilter === "waiting" ? initialFilter : "all");
   const [query, setQuery] = useState("");
   const filters: [string, string, (payment: Payment) => boolean][] = [
     ["all", "전체", () => true],
@@ -282,15 +343,16 @@ function Payments({ data, busy, update }: { data: AdminData; busy: boolean; upda
     ["failed", "실패 · 만료", ({ status }) => status === "failed" || status === "expired" || status === "ready"],
   ];
   const filter = filters.find(([id]) => id === tab)![2];
-  const visible = data.payments.filter((payment) => filter(payment) && matches(query, payment.orderId, payment.sellerName));
-  const paidTotal = data.payments.filter(({ status }) => status === "paid" || status === "partial_refunded" || status === "refunded").reduce((sum, { amount }) => sum + amount, 0);
+  const source = tab === "refund" || tab === "waiting" ? data.pendingPayments : data.payments;
+  const visible = source.filter((payment) => filter(payment) && matches(query.trim(), payment.orderId, payment.sellerName));
   return <>
     <Heading title="결제 · 환불" description="PG 결제 내역을 확인하고 환불 요청을 처리하세요." />
     <div className="stats-grid three">
-      <Stat icon={ReceiptText} label="승인 결제 합계" value={krw(paidTotal)} tone="green" />
+      <Stat icon={ReceiptText} label="승인 결제 합계" value={krw(data.stats.charged)} tone="green" />
       <Stat icon={RotateCcw} label="누적 환불" value={krw(data.stats.refunded)} tone="amber" />
       <Stat icon={AlertTriangle} label="환불 요청" value={`${data.stats.refundRequests}건`} tone="violet" />
     </div>
+    {tab !== "refund" && tab !== "waiting" && data.payments.length === 200 && <p className="subtle">최근 결제 200건을 표시해요. 처리 대기 중인 환불과 입금은 각각의 필터에서 확인할 수 있어요.</p>}
     <div className="toolbar">
       <div className="filters scroll-x">{filters.map(([id, label]) => <button key={id} aria-pressed={tab === id} onClick={() => setTab(id)}>{label}</button>)}</div>
       <SearchBox value={query} onChange={setQuery} placeholder="주문번호·셀러 검색" />
@@ -333,23 +395,57 @@ function Ledger({ data }: { data: AdminData }) {
 
 /* ---------------- 상품 · 연동 ---------------- */
 
-function Products() {
+type ProductRow = CatalogSetting & { name: string; displayPrice: string; target: string };
+
+function ProductSettings({ item, busy, update }: { item: ProductRow; busy: boolean; update: Update }) {
+  const [editing, setEditing] = useState(false);
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const values = new FormData(event.currentTarget);
+    const price = item.price === null ? null : Number(values.get("price"));
+    if (await update({ action: "saveCatalog", id: item.id, enabled: values.get("enabled") === "yes", price },
+      { success: `${item.name} 판매 설정을 저장했어요.` })) setEditing(false);
+  }
+
   return <>
-    <Heading title="상품 · 가격" description="현재 판매 중인 상품과 가격(기획안 기준)이에요. 매체 상품 매핑·원가 관리는 다음 단계에서 DB로 옮겨요." />
-    <div className="table-wrap card"><table className="data-table">
-      <thead><tr><th>구분</th><th>상품</th><th>판매가</th><th>클릭 목표</th><th>설명</th></tr></thead>
-      <tbody>
-        {[...offers.map((offer) => ["개별 광고", offer] as const), ...packages.map((offer) => ["패키지", offer] as const)].map(([kind, offer]) => <tr key={offer.id}>
-          <td data-label="구분">{kind}</td><td data-label="상품"><b>{offer.name}</b><small className="block">{offer.label}</small></td>
-          <td data-label="판매가">{offerPrice(offer)}</td><td data-label="클릭 목표">{offer.clicks ? `${number(offer.clicks)}회` : "—"}</td><td data-label="설명">{offer.description}</td>
-        </tr>)}
-        {plans.map((plan) => <tr key={plan.id}>
-          <td data-label="구분">월정액</td><td data-label="상품"><b>{plan.name}</b></td><td data-label="판매가">{won(plan.price)} / 30일</td>
-          <td data-label="클릭 목표">{number(plan.slots * clickTargetPerSlot)}회 ({plan.slots}슬롯)</td><td data-label="설명">{plan.description}</td>
-        </tr>)}
-      </tbody>
-    </table></div>
-    <p className="small-note">가격 수정은 현재 `src/lib/catalog.ts`에서 해요. 공급사 원가·마진은 셀러 화면에 노출하지 않아요.</p>
+    <tr>
+      <td data-label="상품"><b>{item.name}</b></td>
+      <td data-label="판매가">{item.displayPrice}</td>
+      <td data-label="클릭 목표">{item.target}</td>
+      <td data-label="판매 상태"><span className={`status ${item.enabled ? "approved" : "cancelled"}`}>{item.enabled ? "신청 가능" : "판매 중지"}</span></td>
+      <td data-label="관리"><button className="button soft compact" aria-expanded={editing} onClick={() => setEditing(!editing)}>판매 설정</button></td>
+    </tr>
+    {editing && <tr className="expand-row"><td colSpan={5}>
+      <form className="adjust-form" onSubmit={save}>
+        <label>판매 상태<select name="enabled" defaultValue={item.enabled ? "yes" : "no"}><option value="yes">신청 가능</option><option value="no">판매 중지</option></select></label>
+        {item.price !== null && <label>표시 가격 (원)<input name="price" type="number" min={1000} max={100000000} step={1} defaultValue={item.price} required /></label>}
+        <button className="button primary compact" disabled={busy}>판매 설정 저장</button>
+      </form>
+    </td></tr>}
+  </>;
+}
+
+function Products({ settings, busy, update }: { settings: CatalogSetting[]; busy: boolean; update: Update }) {
+  const catalog = currentCatalog(settings, true);
+  const offerRow = (offer: typeof catalog.offers[number]): ProductRow => ({
+    ...offer, displayPrice: offerPrice(offer), target: offer.clicks ? `${number(offer.clicks)}회` : "—",
+  });
+  const groups = [
+    { title: "개별 광고", items: catalog.offers.map(offerRow) },
+    { title: "방송 패키지", items: catalog.packages.map(offerRow) },
+    { title: "월정액 슬롯", items: catalog.plans.map((plan) => ({
+      ...plan, displayPrice: `${won(plan.price)} / 30일`, target: `${number(plan.slots * clickTargetPerSlot)}회 · ${plan.slots}슬롯`,
+    })) },
+  ];
+  return <>
+    <Heading title="상품 · 가격" description="판매 상태와 가격을 바꾸면 공개 상품 안내와 셀러 센터의 새 신청에 반영돼요. 기존 광고와 멤버십에는 구매 당시 조건이 적용돼요." />
+    <div className="stack">{groups.map(({ title, items }) => <section className="stack" key={title}>
+      <h2>{title}</h2>
+      <div className="table-wrap card"><table className="data-table">
+        <thead><tr><th>상품</th><th>판매가</th><th>클릭 목표</th><th>판매 상태</th><th>관리</th></tr></thead>
+        <tbody>{items.map((item) => <ProductSettings key={item.id} item={item} busy={busy} update={update} />)}</tbody>
+      </table></div>
+    </section>)}</div>
   </>;
 }
 
@@ -398,7 +494,7 @@ function Integrations({ data }: { data: AdminData }) {
 
 /* ---------------- 관리자 센터 ---------------- */
 
-export function AdminCenter({ tab }: { tab: AdminTab }) {
+export function AdminCenter({ tab, filter, sellerId }: { tab: AdminTab; filter?: string; sellerId?: string }) {
   const { workspace, loading, busy, error, notice, update } = useWorkspace();
   const router = useRouter();
   const data = workspace.admin;
@@ -409,14 +505,14 @@ export function AdminCenter({ tab }: { tab: AdminTab }) {
   let content: React.ReactNode;
   if (loading) content = <p className="loading" role="status">불러오는 중…</p>;
   else if (user?.role !== "admin" || !data) content = <Empty icon={ShieldCheck} title="최고관리자 계정으로 로그인하세요">
-    <div className="button-row"><Link href="/login?next=%2Fadmin" className="button primary">로그인</Link></div></Empty>;
+    <div className="button-row"><Link href={`/login?next=${encodeURIComponent(current)}`} className="button primary">로그인</Link></div></Empty>;
   else content = <>
     {tab === "overview" && <Overview data={data} />}
-    {tab === "campaigns" && <Campaigns data={data} busy={busy} update={update} />}
+    {tab === "campaigns" && <Campaigns key={`${filter ?? ""}:${sellerId ?? ""}`} data={data} busy={busy} update={update} initialFilter={filter} sellerId={sellerId} />}
     {tab === "sellers" && <Sellers data={data} busy={busy} update={update} />}
-    {tab === "payments" && <Payments data={data} busy={busy} update={update} />}
+    {tab === "payments" && <Payments key={filter} data={data} busy={busy} update={update} initialFilter={filter} />}
     {tab === "ledger" && <Ledger data={data} />}
-    {tab === "products" && <Products />}
+    {tab === "products" && <Products settings={workspace.catalog} busy={busy} update={update} />}
     {tab === "integrations" && <Integrations data={data} />}
     {tab === "site" && <WebsiteSettings />}
     {tab === "inquiries" && <InquiryAdmin />}
@@ -429,7 +525,7 @@ export function AdminCenter({ tab }: { tab: AdminTab }) {
     user={user?.role === "admin" ? { name: user.name, email: user.email, roleLabel: "최고관리자", demo: user.demo } : null}
     headerExtra={data ? <Link href="/admin/campaigns" className="balance-chip"><ClipboardCheck size={16} aria-hidden />검수 {data.stats.pendingReview}</Link> : null}
     busy={busy}
-    onSignOut={async () => { await update({ action: "signOut" }, { quiet: true }); router.push("/"); }}
+    onSignOut={async () => { if (await update({ action: "signOut" }, { quiet: true })) router.push("/"); }}
   >
     <Notices error={error} notice={notice} />
     {content}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { LucideIcon } from "lucide-react";
 import { emptyWorkspace, seoulTime, type Workspace } from "@/lib/workspace";
 
@@ -36,6 +36,7 @@ export function useWorkspace() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const runningUpdate = useRef(false);
 
   const reload = useCallback(async () => {
     try {
@@ -58,6 +59,8 @@ export function useWorkspace() {
   }, [notice]);
 
   const update: Update = async (input, options = {}) => {
+    if (runningUpdate.current) return null;
+    runningUpdate.current = true;
     setError("");
     setNotice("");
     setBusy(true);
@@ -70,6 +73,7 @@ export function useWorkspace() {
       setError(failure instanceof Error ? failure.message : "잠시 후 다시 시도해 주세요.");
       return null;
     } finally {
+      runningUpdate.current = false;
       setBusy(false);
     }
   };

@@ -1,14 +1,15 @@
-import { randomBytes, randomUUID, scrypt, timingSafeEqual } from "node:crypto";
-import { clickTargetPerSlot, findOffer, plans, platforms } from "./catalog";
+import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from "node:crypto";
+import { clickTargetPerSlot, currentCatalog, platforms } from "./catalog";
+import { catalogSettings, saveCatalogSetting } from "./catalog-store";
 import { BillingError, confirmCharge, createCharge, expireStalePayments, failCharge, paymentFromRow, refundCharge, rejectRefundRequest, requestRefund } from "./billing";
 import { db, nowIso, transaction } from "./db";
 import { localMedia } from "./media";
 import { gateway, paymentMethodLabel } from "./payments";
 import { wallet, WalletError, walletSummary } from "./wallet";
-import type { AdminData, Billing, Campaign, LedgerEntry, Role, SellerSummary, Status, Workspace } from "./workspace";
+import { campaignNeedsAttention, emptyWorkspace, type AdminData, type Billing, type Campaign, type CampaignHistory, type Channel, type LedgerEntry, type Role, type SellerSummary, type SellerStatusEvent, type Status, type Workspace } from "./workspace";
 
 export type Account = NonNullable<Workspace["user"]> & { id: string };
-type CampaignRow = Campaign & { membershipId: string | null; ownerId: string };
+type CampaignRow = Omit<Campaign, "history"> & { membershipId: string | null; ownerId: string };
 type MembershipRow = NonNullable<Workspace["membership"]> & { id: string };
 type Input = Record<string, unknown>;
 
@@ -17,9 +18,20 @@ export class WorkspaceError extends Error {
 }
 
 // 테스트 계정. 비밀번호 없이 로그인 화면의 버튼으로만 들어갈 수 있다(개발 모드 전용).
-export const testToolsEnabled = () => process.env.NODE_ENV !== "production" || process.env.LIVEBOOST_TEST_TOOLS === "true";
+export const testToolsEnabled = () => process.env.LIVEBOOST_TEST_TOOLS === "true" ||
+  (process.env.NODE_ENV !== "production" && process.env.LIVEBOOST_TEST_TOOLS !== "false");
 const demoSellerId = "demo-seller";
 const demoAdmin: Account = { id: "demo-admin", role: "admin", name: "테스트 최고관리자", email: "admin@liveboost.test", platforms: [], otherPlatform: "", demo: true };
+
+function configuredAdmin() {
+  const email = process.env.LIVEBOOST_ADMIN_EMAIL?.trim().toLowerCase();
+  const credential = /^([a-f0-9]{32}):([a-f0-9]{128})$/.exec(process.env.LIVEBOOST_ADMIN_PASSWORD_HASH ?? "");
+  if (!email || !credential) return null;
+  const [, salt, passwordHash] = credential;
+  const identity = createHash("sha256").update(`${email}:${salt}:${passwordHash}`).digest("hex");
+  const account: Account = { id: `admin:${identity}`, role: "admin", name: "최고관리자", email, platforms: [], otherPlatform: "", demo: false };
+  return { account, salt, passwordHash };
+}
 
 function ensureDemoSeller() {
   db().prepare(`INSERT INTO sellers (id,email,name,passwordHash,salt,platforms,otherPlatform,createdAt) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING`)
@@ -28,6 +40,10 @@ function ensureDemoSeller() {
 
 export function signIn(accountId: string, previous?: string) {
   return transaction(() => {
+    if (!accountId.startsWith("admin:") && accountId !== demoAdmin.id &&
+        !db().prepare("SELECT id FROM sellers WHERE id=? AND suspendedAt IS NULL").get(accountId)) {
+      throw new WorkspaceError("계정 이용이 제한되어 있어요. 고객지원에 문의해 주세요.", 403);
+    }
     const now = new Date();
     const token = randomUUID();
     const expiresAt = new Date(now.getTime() + 8 * 60 * 60 * 1000);
@@ -57,51 +73,70 @@ export function sessionAccount(token?: string): Account | null {
   const session = db().prepare("SELECT accountId FROM sessions WHERE token = ? AND expiresAt > ?").get(token, nowIso());
   if (!session) return null;
   if (session.accountId === demoAdmin.id) return testToolsEnabled() ? demoAdmin : null;
-  const row = db().prepare("SELECT * FROM sellers WHERE id = ?").get(String(session.accountId));
+  if (session.accountId === demoSellerId && !testToolsEnabled()) return null;
+  if (String(session.accountId).startsWith("admin:")) {
+    const configured = configuredAdmin()?.account;
+    return configured?.id === session.accountId ? configured : null;
+  }
+  const row = db().prepare("SELECT * FROM sellers WHERE id = ? AND suspendedAt IS NULL").get(String(session.accountId));
   return row ? sellerFromRow(row) : null;
 }
 
-const campaignFields = "c.id,c.ownerId,c.title,c.platform,c.channelUrl,c.startsAt,c.notes,c.offerName,c.price,c.clickTarget,c.slots,c.status,c.billing,c.chargedAmount,c.createdAt,c.adminMemo,c.providerReference,c.clicks,c.visits,c.orders,c.revenue,c.membershipId";
+const campaignFields = "c.id,c.ownerId,c.title,c.platform,c.channelUrl,c.startsAt,c.notes,c.creativeUrl,c.offerName,c.price,c.clickTarget,c.slots,c.status,c.billing,c.chargedAmount,c.createdAt,c.adminMemo,c.providerReference,c.clicks,c.visits,c.orders,c.revenue,c.membershipId";
 
 function currentMembership(ownerId: string) {
   return db().prepare("SELECT id,name,slots,remaining,expiresAt FROM memberships WHERE ownerId = ? AND expiresAt > ? ORDER BY expiresAt DESC LIMIT 1")
     .get(ownerId, nowIso()) as MembershipRow | undefined;
 }
 
-function publicCampaign(row: CampaignRow, admin: boolean): Campaign {
-  const { membershipId: _membership, ownerId, ...campaign } = row;
-  return admin ? { ...campaign, ownerId } : { ...campaign, providerReference: null };
+function campaignsWithHistory(campaigns: CampaignRow[], ownerId?: string): Campaign[] {
+  const fields = "h.id,h.campaignId,h.status,h.action,h.message,h.createdAt";
+  const query = ownerId
+    ? db().prepare(`SELECT ${fields} FROM campaign_history h JOIN campaigns c ON c.id=h.campaignId WHERE c.ownerId=? ORDER BY h.id DESC`).all(ownerId)
+    : db().prepare(`SELECT ${fields},h.internalNote,h.actor FROM campaign_history h ORDER BY h.id DESC`).all();
+  const history = Map.groupBy(query as unknown as (CampaignHistory & { campaignId: string })[], ({ campaignId }) => campaignId);
+  return campaigns.map(({ membershipId: _membership, ownerId: owner, ...campaign }) => {
+    const entries = (history.get(campaign.id) ?? []).map(({ campaignId: _campaignId, ...entry }) => entry);
+    return ownerId ? { ...campaign, providerReference: null, history: entries } : { ...campaign, ownerId: owner, history: entries };
+  });
 }
 
 export function getWorkspace(account: Account | null): Workspace {
   const testTools = testToolsEnabled();
-  if (!account) return { user: null, campaigns: [], membership: null, wallet: null, payments: [], ledger: [], admin: null, testTools };
+  const catalog = catalogSettings();
+  const base = { ...emptyWorkspace, catalog, testTools, checkoutAvailable: testTools || !gateway().testMode };
+  if (!account) return base;
   expireStalePayments();
   const { id, ...user } = account;
-  if (user.role === "admin") return { user, campaigns: [], membership: null, wallet: null, payments: [], ledger: [], admin: adminData(), testTools };
+  if (user.role === "admin") return { ...base, user, admin: adminData() };
   const membership = currentMembership(id);
   const campaigns = db().prepare(`SELECT ${campaignFields} FROM campaigns c WHERE c.ownerId = ? ORDER BY c.startsAt DESC`).all(id) as unknown as CampaignRow[];
-  const payments = db().prepare("SELECT * FROM payments WHERE ownerId = ? ORDER BY requestedAt DESC LIMIT 50").all(id).map(paymentFromRow)
+  const payments = db().prepare(`SELECT * FROM payments WHERE ownerId=? AND
+    (refundRequestedAt IS NOT NULL OR status='waiting_deposit' OR id IN (SELECT id FROM payments WHERE ownerId=? ORDER BY requestedAt DESC LIMIT 50))
+    ORDER BY requestedAt DESC`).all(id, id).map(paymentFromRow)
     .map(({ paymentKey, ...payment }) => ({ ...payment, paymentKey: payment.status === "waiting_deposit" && testTools ? paymentKey : null }));
   const ledger = db().prepare("SELECT * FROM ledger WHERE ownerId = ? ORDER BY createdAt DESC LIMIT 100").all(id) as unknown as LedgerEntry[];
   return {
+    ...base,
     user,
-    campaigns: campaigns.map((row) => publicCampaign(row, false)),
+    campaigns: campaignsWithHistory(campaigns, id),
+    channels: db().prepare("SELECT id,name,platform,otherPlatform,url FROM seller_channels WHERE ownerId=? ORDER BY updatedAt DESC, id").all(id) as Channel[],
     membership: membership ? { name: membership.name, slots: membership.slots, remaining: membership.remaining, expiresAt: membership.expiresAt } : null,
     wallet: walletSummary(id),
     payments,
     ledger,
-    admin: null,
-    testTools,
   };
 }
 
 function adminData(): AdminData {
   const now = Date.now();
+  const nowAt = new Date(now).toISOString();
   const since7 = new Date(now - 7 * 86400000).toISOString();
   const since30 = new Date(now - 30 * 86400000).toISOString();
   const one = (sql: string, ...params: string[]) => Number(Object.values(db().prepare(sql).get(...params) ?? { v: 0 })[0] ?? 0);
-  const sellers = db().prepare(`SELECT s.id, s.name, s.email, s.platforms, s.createdAt,
+  const accessHistory = Map.groupBy(db().prepare("SELECT id,sellerId,action,reason,actor,createdAt FROM seller_status_history ORDER BY id DESC").all() as unknown as (SellerStatusEvent & { sellerId: string })[],
+    ({ sellerId }) => sellerId);
+  const sellers = db().prepare(`SELECT s.id, s.name, s.email, s.platforms, s.otherPlatform, s.createdAt, s.suspendedAt,
       COALESCE(w.balance, 0) AS balance, COALESCE(w.held, 0) AS held,
       (SELECT COALESCE(SUM(amount), 0) FROM ledger l WHERE l.ownerId = s.id AND l.type = 'charge') AS charged,
       (SELECT COALESCE(SUM(amount), 0) FROM ledger l WHERE l.ownerId = s.id AND l.type IN ('capture','purchase')) AS spent,
@@ -109,11 +144,18 @@ function adminData(): AdminData {
       (SELECT COUNT(*) FROM campaigns c WHERE c.ownerId = s.id AND c.status IN ('requested','approved','scheduled','live')) AS activeCampaigns,
       (SELECT m.name FROM memberships m WHERE m.ownerId = s.id AND m.expiresAt > ? ORDER BY m.expiresAt DESC LIMIT 1) AS membership
     FROM sellers s LEFT JOIN wallets w ON w.ownerId = s.id ORDER BY s.createdAt DESC`).all(nowIso())
-    .map((row) => ({ ...row, platforms: JSON.parse(String(row.platforms)), demo: row.id === demoSellerId }) as unknown as SellerSummary);
+    .map(({ otherPlatform, ...row }) => ({
+      ...row,
+      platforms: (JSON.parse(String(row.platforms)) as string[]).map((platform) => platform === "기타" ? String(otherPlatform) || platform : platform),
+      demo: row.id === demoSellerId,
+      accessHistory: (accessHistory.get(String(row.id)) ?? []).map(({ sellerId: _sellerId, ...event }) => event),
+    }) as unknown as SellerSummary);
   const payments = db().prepare("SELECT p.*, s.name AS sellerName FROM payments p LEFT JOIN sellers s ON s.id = p.ownerId ORDER BY p.requestedAt DESC LIMIT 200").all().map(paymentFromRow);
+  const pendingPayments = db().prepare(`SELECT p.*, s.name AS sellerName FROM payments p LEFT JOIN sellers s ON s.id = p.ownerId
+    WHERE p.refundRequestedAt IS NOT NULL OR p.status = 'waiting_deposit'
+    ORDER BY COALESCE(p.refundRequestedAt, p.requestedAt) DESC`).all().map(paymentFromRow);
   const ledger = db().prepare("SELECT l.*, s.name AS sellerName FROM ledger l LEFT JOIN sellers s ON s.id = l.ownerId ORDER BY l.createdAt DESC LIMIT 300").all() as unknown as LedgerEntry[];
-  const campaigns = (db().prepare(`SELECT ${campaignFields}, s.name AS sellerName FROM campaigns c LEFT JOIN sellers s ON s.id = c.ownerId ORDER BY CASE c.status WHEN 'requested' THEN 0 WHEN 'approved' THEN 1 WHEN 'scheduled' THEN 2 WHEN 'live' THEN 3 ELSE 4 END, c.startsAt`).all() as unknown as CampaignRow[])
-    .map((row) => publicCampaign(row, true));
+  const campaigns = campaignsWithHistory(db().prepare(`SELECT ${campaignFields}, s.name AS sellerName FROM campaigns c LEFT JOIN sellers s ON s.id = c.ownerId ORDER BY CASE c.status WHEN 'requested' THEN 0 WHEN 'approved' THEN 1 WHEN 'scheduled' THEN 2 WHEN 'live' THEN 3 ELSE 4 END, c.startsAt`).all() as unknown as CampaignRow[]);
   const daily = Array.from({ length: 14 }, (_, index) => {
     const day = new Date(now + 9 * 3600000 - (13 - index) * 86400000).toISOString().slice(0, 10);
     return { date: day, charged: 0, spent: 0 };
@@ -139,12 +181,15 @@ function adminData(): AdminData {
       refunded: one("SELECT COALESCE(SUM(refundedAmount),0) FROM payments"),
       pendingReview: campaigns.filter(({ status }) => status === "requested").length,
       live: campaigns.filter(({ status }) => status === "live").length,
-      refundRequests: payments.filter(({ refundRequestedAt }) => refundRequestedAt).length,
-      waitingDeposit: payments.filter(({ status }) => status === "waiting_deposit").length,
+      refundRequests: pendingPayments.filter(({ refundRequestedAt }) => refundRequestedAt).length,
+      waitingDeposit: pendingPayments.filter(({ status }) => status === "waiting_deposit").length,
+      pendingInquiries: one("SELECT COUNT(*) FROM service_tickets WHERE status IN ('new','working')"),
+      overdueCampaigns: campaigns.filter((campaign) => campaignNeedsAttention(campaign, nowAt)).length,
     },
     daily,
     sellers,
     payments,
+    pendingPayments,
     ledger,
     campaigns,
     gateway: { id: pg.id, name: pg.displayName, testMode: pg.testMode, methods: pg.supportedMethods.map((method) => paymentMethodLabel[method]) },
@@ -164,18 +209,16 @@ function hashPassword(password: string, salt: string): Promise<Buffer> {
   });
 }
 
-function passwordFrom(input: Input) {
-  const password = input.password;
+function passwordFrom(input: Input, field = "password") {
+  const password = input[field];
   if (typeof password !== "string" || password.length < 10 || password.length > 128) {
     throw new WorkspaceError("비밀번호는 10자 이상 128자 이하로 입력해 주세요.");
   }
   return password;
 }
 
-export async function registerSeller(input: Input) {
+function sellerProfile(input: Input) {
   const name = clean(input, "name", 80);
-  const email = emailFrom(input);
-  const password = passwordFrom(input);
   const selected = input.platforms;
   if (!name) throw new WorkspaceError("셀러 이름을 입력해 주세요.");
   if (!Array.isArray(selected) || !selected.length || selected.length > platforms.length ||
@@ -184,26 +227,68 @@ export async function registerSeller(input: Input) {
   }
   const otherPlatform = selected.includes("기타") ? clean(input, "otherPlatform", 100) : "";
   if (selected.includes("기타") && !otherPlatform) throw new WorkspaceError("기타 플랫폼 이름을 입력해 주세요.");
+  return { name, platforms: [...new Set<string>(selected)], otherPlatform };
+}
+
+export async function registerSeller(input: Input) {
+  const profile = sellerProfile(input);
+  const email = emailFrom(input);
+  const password = passwordFrom(input);
+  if (configuredAdmin()?.account.email === email || email === demoAdmin.email || email === "seller@liveboost.test") {
+    throw new WorkspaceError("다른 이메일 주소로 가입해 주세요.", 409);
+  }
   const salt = randomBytes(16).toString("hex");
   const passwordHash = (await hashPassword(password, salt)).toString("hex");
   const id = randomUUID();
-  const uniquePlatforms = [...new Set<string>(selected)];
   const result = db().prepare("INSERT INTO sellers (id,email,name,passwordHash,salt,platforms,otherPlatform,createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(email) DO NOTHING")
-    .run(id, email, name, passwordHash, salt, JSON.stringify(uniquePlatforms), otherPlatform, nowIso());
+    .run(id, email, profile.name, passwordHash, salt, JSON.stringify(profile.platforms), profile.otherPlatform, nowIso());
   if (!result.changes) throw new WorkspaceError("이미 가입한 이메일이에요. 로그인해 주세요.", 409);
-  return { id, name, email, platforms: uniquePlatforms, otherPlatform, role: "seller", demo: false } as Account;
+  return { ...profile, id, email, role: "seller", demo: false } satisfies Account;
 }
 
-export async function authenticateSeller(input: Input) {
+async function passwordMatches(password: string, salt: string, hash: string) {
+  const candidate = await hashPassword(password, salt);
+  const stored = Buffer.from(hash, "hex");
+  return stored.length === candidate.length && timingSafeEqual(candidate, stored);
+}
+
+export async function authenticateAccount(input: Input) {
   const email = emailFrom(input);
   const password = passwordFrom(input);
+  const admin = configuredAdmin();
+  if (admin?.account.email === email && await passwordMatches(password, admin.salt, admin.passwordHash)) return admin.account;
   const row = db().prepare("SELECT * FROM sellers WHERE email = ?").get(email);
-  const candidate = await hashPassword(password, String(row?.salt || "liveboost-local-unknown-account"));
-  const stored = Buffer.from(String(row?.passwordHash ?? ""), "hex");
-  if (!row || stored.length !== candidate.length || !timingSafeEqual(candidate, stored)) {
+  if (!(await passwordMatches(password, String(row?.salt || "liveboost-local-unknown-account"), String(row?.passwordHash ?? ""))) || !row) {
     throw new WorkspaceError("이메일 또는 비밀번호를 확인해 주세요.", 401);
   }
+  if (row.suspendedAt) throw new WorkspaceError("계정 이용이 제한되어 있어요. 고객지원에 문의해 주세요.", 403);
+  // 비밀번호 확인 중 제한되거나 비밀번호가 바뀐 계정에는 세션을 발급하지 않는다.
+  if (!db().prepare("SELECT id FROM sellers WHERE id=? AND passwordHash=? AND suspendedAt IS NULL").get(String(row.id), String(row.passwordHash))) {
+    throw new WorkspaceError("계정 정보가 변경됐어요. 다시 로그인해 주세요.", 409);
+  }
   return sellerFromRow(row);
+}
+
+export async function changeSellerPassword(account: Account, input: Input, token?: string) {
+  requireRole(account.role, "seller");
+  if (account.demo) throw new WorkspaceError("테스트 계정에는 비밀번호가 없어요.", 403);
+  const current = passwordFrom(input, "currentPassword");
+  const next = passwordFrom(input, "newPassword");
+  if (next === current) throw new WorkspaceError("현재와 다른 비밀번호를 입력해 주세요.");
+  if (next !== input.confirmPassword) throw new WorkspaceError("새 비밀번호 확인이 일치하지 않아요.");
+  const row = db().prepare("SELECT salt,passwordHash FROM sellers WHERE id=?").get(account.id);
+  if (!row || !(await passwordMatches(current, String(row.salt), String(row.passwordHash)))) {
+    throw new WorkspaceError("현재 비밀번호를 확인해 주세요.", 400);
+  }
+  const salt = randomBytes(16).toString("hex");
+  const hash = (await hashPassword(next, salt)).toString("hex");
+  transaction(() => {
+    const changed = db().prepare(`UPDATE sellers SET salt=?,passwordHash=? WHERE id=? AND passwordHash=? AND suspendedAt IS NULL
+      AND EXISTS (SELECT 1 FROM sessions WHERE token=? AND accountId=? AND expiresAt>?)`)
+      .run(salt, hash, account.id, String(row.passwordHash), token ?? "", account.id, nowIso());
+    if (!changed.changes) throw new WorkspaceError("계정 정보가 변경됐어요. 다시 로그인해 주세요.", 409);
+    db().prepare("DELETE FROM sessions WHERE accountId=? AND token<>?").run(account.id, token ?? "");
+  });
 }
 
 function clean(input: Input, field: string, maxLength: number) {
@@ -234,23 +319,38 @@ function submittedUrl(value: string) {
   throw new WorkspaceError("https://로 시작하는 방송 또는 쇼핑 URL을 입력해 주세요.");
 }
 
+function campaignDetail(input: Input) {
+  const title = clean(input, "title", 100);
+  const platform = clean(input, "platform", 100);
+  const notes = clean(input, "notes", 1000);
+  if (!title || !platforms.includes(platform)) throw new WorkspaceError("방송 이름과 플랫폼을 확인해 주세요.");
+  const otherPlatform = platform === "기타" ? clean(input, "otherPlatform", 100) : "";
+  if (platform === "기타" && !otherPlatform) throw new WorkspaceError("기타 플랫폼 이름을 입력해 주세요.");
+  const startsAt = startTime(clean(input, "startsAt", 16));
+  const channelUrl = submittedUrl(clean(input, "channelUrl", 2048));
+  const creative = clean({ creativeUrl: input.creativeUrl ?? "" }, "creativeUrl", 2048);
+  return { title, platform: otherPlatform || platform, startsAt, channelUrl, notes, creativeUrl: creative ? submittedUrl(creative) : "" };
+}
+
+function recordCampaign(id: string, status: Status, action: CampaignHistory["action"], actor: string, message = "", internalNote = "") {
+  db().prepare("INSERT INTO campaign_history (campaignId,status,action,message,internalNote,actor,createdAt) VALUES (?,?,?,?,?,?,?)")
+    .run(id, status, action, message, internalNote, actor, nowIso());
+}
+
 function createCampaign(input: Input, owner: Account) {
   const ownerId = owner.id;
   const requestKey = clean(input, "requestKey", 64);
   if (!/^[0-9a-f-]{36}$/.test(requestKey)) throw new WorkspaceError("신청서를 다시 열어 주세요.");
   transaction(() => {
     if (db().prepare("SELECT id FROM campaigns WHERE ownerId = ? AND requestKey = ?").get(ownerId, requestKey)) return;
-    const title = clean(input, "title", 100);
-    const platform = clean(input, "platform", 40);
-    const notes = clean(input, "notes", 1000);
-    if (!title || !platforms.includes(platform)) throw new WorkspaceError("방송 이름과 플랫폼을 확인해 주세요.");
-    const otherPlatform = platform === "기타" ? clean(input, "otherPlatform", 100) : "";
-    if (platform === "기타" && !otherPlatform) throw new WorkspaceError("기타 플랫폼 이름을 입력해 주세요.");
-    const startsAt = startTime(clean(input, "startsAt", 16));
-    const channelUrl = submittedUrl(clean(input, "channelUrl", 2048));
+    const { title, platform, startsAt, channelUrl, notes, creativeUrl } = campaignDetail(input);
     const offerId = clean(input, "offerId", 32);
-    const offer = findOffer(offerId);
-    if (!offer && offerId !== "membership") throw new WorkspaceError("광고 상품을 선택해 주세요.");
+    const catalog = currentCatalog(catalogSettings());
+    const offer = [...catalog.offers, ...catalog.packages].find(({ id }) => id === offerId);
+    if (!offer && offerId !== "membership") throw new WorkspaceError("현재 신청 가능한 광고 상품을 다시 선택해 주세요.", 409);
+    if (offer && Object.hasOwn(input, "expectedPrice") && input.expectedPrice !== offer.price) {
+      throw new WorkspaceError("광고 가격이 변경됐어요. 화면을 새로고침해 현재 가격을 확인해 주세요.", 409);
+    }
 
     const id = randomUUID();
     let membership: MembershipRow | undefined;
@@ -277,17 +377,21 @@ function createCampaign(input: Input, owner: Account) {
       billing = "unpaid"; // 견적 상품: 관리자가 금액을 정한 뒤 셀러가 충전금으로 결제
     }
     db().prepare(`
-      INSERT INTO campaigns (id,ownerId,requestKey,title,platform,channelUrl,startsAt,notes,offerName,price,clickTarget,slots,membershipId,status,billing,chargedAmount,createdAt)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,'requested',?,?,?)
-    `).run(id, ownerId, requestKey, title, otherPlatform || platform, channelUrl, startsAt, notes, offer?.name ?? "멤버십 슬롯",
+      INSERT INTO campaigns (id,ownerId,requestKey,title,platform,channelUrl,startsAt,notes,creativeUrl,offerName,price,clickTarget,slots,membershipId,status,billing,chargedAmount,createdAt)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,'requested',?,?,?)
+    `).run(id, ownerId, requestKey, title, platform, channelUrl, startsAt, notes, creativeUrl, offer?.name ?? "멤버십 슬롯",
       offer ? offer.price : 0, slots ? slots * clickTargetPerSlot : offer?.clicks ?? null, slots, membership?.id ?? null, billing, charged, nowIso());
+    recordCampaign(id, "requested", "status", owner.name);
   });
 }
 
 function buyMembership(input: Input, owner: Account) {
-  const plan = plans.find(({ id }) => id === input.planId);
-  if (!plan) throw new WorkspaceError("멤버십을 선택해 주세요.");
   transaction(() => {
+    const plan = currentCatalog(catalogSettings()).plans.find(({ id }) => id === input.planId);
+    if (!plan) throw new WorkspaceError("현재 구매 가능한 멤버십을 다시 선택해 주세요.", 409);
+    if (Object.hasOwn(input, "expectedPrice") && input.expectedPrice !== plan.price) {
+      throw new WorkspaceError("멤버십 가격이 변경됐어요. 화면을 새로고침해 현재 가격을 확인해 주세요.", 409);
+    }
     if (currentMembership(owner.id)) throw new WorkspaceError("이용 중인 멤버십이 있어요. 만료 후 다시 구매할 수 있어요.", 409);
     const id = randomUUID();
     wallet.purchase(owner.id, plan.price, { refType: "membership", refId: id, memo: `${plan.name} 멤버십 30일`, actor: owner.name });
@@ -310,6 +414,31 @@ function findCampaign(id: string, ownerId?: string) {
   return campaign;
 }
 
+function campaignRevision(id: string) {
+  return db().prepare("SELECT COALESCE(MAX(id), 0) AS revision FROM campaign_history WHERE campaignId=?").get(id)?.revision;
+}
+
+function updateCampaign(input: Input, owner: Account) {
+  const id = clean(input, "id", 64);
+  transaction(() => {
+    const campaign = findCampaign(id, owner.id);
+    if (campaign.status !== "requested") throw new WorkspaceError("검수 대기 중인 광고만 수정할 수 있어요.", 409);
+    if (input.expectedRevision !== campaignRevision(id)) {
+      throw new WorkspaceError("신청이 변경됐어요. 새로고침한 뒤 다시 수정해 주세요.", 409);
+    }
+    const { title, platform, startsAt, channelUrl, notes, creativeUrl } = campaignDetail(input);
+    if (campaign.membershipId) {
+      const membership = db().prepare("SELECT expiresAt FROM memberships WHERE id=?").get(campaign.membershipId);
+      if (!membership || startsAt >= String(membership.expiresAt)) {
+        throw new WorkspaceError("슬롯을 사용한 방송은 멤버십 유효기간 안으로 변경해 주세요.", 409);
+      }
+    }
+    db().prepare("UPDATE campaigns SET title=?,platform=?,startsAt=?,channelUrl=?,notes=?,creativeUrl=? WHERE id=?")
+      .run(title, platform, startsAt, channelUrl, notes, creativeUrl, id);
+    recordCampaign(id, campaign.status, "edited", owner.name);
+  });
+}
+
 function releaseCampaign(campaign: CampaignRow, actor: string, reason: string) {
   if (campaign.billing === "held" && campaign.chargedAmount > 0) {
     wallet.release(campaign.ownerId, campaign.chargedAmount, { refType: "campaign", refId: campaign.id, memo: `${reason} · ${campaign.title}`, actor });
@@ -326,11 +455,16 @@ function changeStatus(input: Input, account: Account) {
   const memo = typeof input.memo === "string" ? input.memo.trim().slice(0, 300) : "";
   transaction(() => {
     const campaign = findCampaign(id, account.role === "seller" ? account.id : undefined);
+    if (account.role === "admin" && Object.hasOwn(input, "expectedRevision") && input.expectedRevision !== campaignRevision(id)) {
+      throw new WorkspaceError("신청 내용이 변경됐어요. 화면을 새로고침하고 다시 검수해 주세요.", 409);
+    }
     const allowed = account.role === "seller"
       ? next === "cancelled" && (campaign.status === "requested" || campaign.status === "approved")
       : transitions[campaign.status]?.includes(next);
     if (!allowed) throw new WorkspaceError("현재 신청 상태에서 선택할 수 없는 작업이에요.", 409);
 
+    const adminDecision = account.role === "admin" && (next === "rejected" || next === "cancelled");
+    if (adminDecision && !memo) throw new WorkspaceError("셀러에게 안내할 사유를 입력해 주세요.");
     if (next === "rejected" || next === "cancelled") {
       releaseCampaign(campaign, account.name, next === "rejected" ? "반려로 예치금 반환" : "취소로 예치금 반환");
     }
@@ -343,6 +477,7 @@ function changeStatus(input: Input, account: Account) {
     }
     if (next === "scheduled") {
       if (campaign.billing === "unpaid") throw new WorkspaceError("셀러가 견적 광고비를 결제한 뒤 예약할 수 있어요.", 409);
+      if (campaign.startsAt <= nowIso()) throw new WorkspaceError("방송 시작 시각이 지나 새 매체 예약을 할 수 없어요.", 409);
       const { reference } = localMedia.reserve(id);
       db().prepare("UPDATE campaigns SET providerReference = ? WHERE id = ?").run(reference, id);
     }
@@ -351,7 +486,10 @@ function changeStatus(input: Input, account: Account) {
       wallet.capture(campaign.ownerId, campaign.chargedAmount, { refType: "campaign", refId: id, memo: `광고 집행 시작 · ${campaign.title}`, actor: account.name });
       db().prepare("UPDATE campaigns SET billing = 'captured' WHERE id = ?").run(id);
     }
-    db().prepare("UPDATE campaigns SET status = ?, adminMemo = CASE WHEN ? <> '' THEN ? ELSE adminMemo END WHERE id = ?").run(next, memo, memo, id);
+    const sharedMemo = adminDecision ? memo : "";
+    db().prepare("UPDATE campaigns SET status=?, adminMemo=CASE WHEN ? <> '' THEN ? ELSE adminMemo END WHERE id=?")
+      .run(next, sharedMemo, sharedMemo, id);
+    recordCampaign(id, next, "status", account.name, sharedMemo, account.role === "admin" && !sharedMemo ? memo : "");
   });
 }
 
@@ -362,10 +500,11 @@ function payQuote(input: Input, account: Account) {
     if (campaign.status !== "approved" || campaign.billing !== "unpaid" || !campaign.price) throw new WorkspaceError("결제할 견적이 없어요.", 409);
     wallet.hold(account.id, campaign.price, { refType: "campaign", refId: id, memo: `견적 광고비 · ${campaign.title}`, actor: account.name });
     db().prepare("UPDATE campaigns SET billing = 'held', chargedAmount = ? WHERE id = ?").run(campaign.price, id);
+    recordCampaign(id, campaign.status, "quotePaid", account.name);
   });
 }
 
-function saveMetrics(input: Input) {
+function saveMetrics(input: Input, account: Account) {
   const id = clean(input, "id", 64);
   const metrics = ["clicks", "visits", "orders", "revenue"].map((field) => {
     const value = input[field];
@@ -376,9 +515,58 @@ function saveMetrics(input: Input) {
     return value;
   });
   const [clicks, visits, orders, revenue] = metrics;
-  const result = db().prepare("UPDATE campaigns SET clicks = ?, visits = ?, orders = ?, revenue = ? WHERE id = ? AND status IN ('live','completed')")
-    .run(clicks, visits, orders, revenue, id);
-  if (!result.changes) throw new WorkspaceError("집행 중이거나 완료된 광고의 성과를 등록할 수 있어요.", 409);
+  transaction(() => {
+    const campaign = findCampaign(id);
+    if (campaign.status !== "live" && campaign.status !== "completed") {
+      throw new WorkspaceError("집행 중이거나 완료된 광고의 성과를 등록할 수 있어요.", 409);
+    }
+    db().prepare("UPDATE campaigns SET clicks=?, visits=?, orders=?, revenue=? WHERE id=?").run(clicks, visits, orders, revenue, id);
+    recordCampaign(id, campaign.status, "metrics", account.name);
+  });
+}
+
+function saveChannel(input: Input, account: Account) {
+  const name = clean(input, "name", 80);
+  const platform = clean(input, "platform", 100);
+  if (!name || !platforms.includes(platform)) throw new WorkspaceError("채널 이름과 플랫폼을 확인해 주세요.");
+  const other = platform === "기타" ? clean(input, "otherPlatform", 100) : "";
+  if (platform === "기타" && !other) throw new WorkspaceError("기타 플랫폼의 이름을 입력해 주세요.");
+  const url = submittedUrl(clean(input, "url", 2048));
+  const now = nowIso();
+  const id = input.id ? clean(input, "id", 64) : "";
+  if (id) {
+    const result = db().prepare("UPDATE seller_channels SET name=?,platform=?,otherPlatform=?,url=?,updatedAt=? WHERE id=? AND ownerId=?")
+      .run(name, platform, other, url, now, id, account.id);
+    if (!result.changes) throw new WorkspaceError("채널을 찾을 수 없어요.", 404);
+  } else {
+    db().prepare("INSERT INTO seller_channels (id,ownerId,name,platform,otherPlatform,url,createdAt,updatedAt) VALUES (?,?,?,?,?,?,?,?)")
+      .run(randomUUID(), account.id, name, platform, other, url, now, now);
+  }
+}
+
+function removeChannel(input: Input, account: Account) {
+  const id = clean(input, "id", 64);
+  if (!db().prepare("DELETE FROM seller_channels WHERE id=? AND ownerId=?").run(id, account.id).changes) {
+    throw new WorkspaceError("채널을 찾을 수 없어요.", 404);
+  }
+}
+
+function setSellerAccess(input: Input, account: Account) {
+  const id = clean(input, "sellerId", 64);
+  const reason = clean(input, "reason", 300);
+  const status = input.status;
+  if (!reason || (status !== "suspended" && status !== "restored")) throw new WorkspaceError("계정 처리 상태와 사유를 확인해 주세요.");
+  if (id === demoSellerId) throw new WorkspaceError("테스트 셀러의 접근 상태는 바꿀 수 없어요.", 403);
+  transaction(() => {
+    const seller = db().prepare("SELECT suspendedAt FROM sellers WHERE id=?").get(id);
+    if (!seller) throw new WorkspaceError("셀러를 찾을 수 없어요.", 404);
+    const suspend = status === "suspended";
+    if (suspend === Boolean(seller.suspendedAt)) throw new WorkspaceError("이미 적용된 계정 상태예요.", 409);
+    const now = nowIso();
+    db().prepare("UPDATE sellers SET suspendedAt=? WHERE id=?").run(suspend ? now : null, id);
+    if (suspend) db().prepare("DELETE FROM sessions WHERE accountId=?").run(id);
+    db().prepare("INSERT INTO seller_status_history (sellerId,action,reason,actor,createdAt) VALUES (?,?,?,?,?)").run(id, status, reason, account.name, now);
+  });
 }
 
 function adjustWallet(input: Input, account: Account) {
@@ -402,14 +590,32 @@ export async function updateWorkspace(account: Account, input: Input): Promise<R
   try {
     switch (input.action) {
       case "createCampaign": requireRole(account.role, "seller"); return createCampaign(input, account);
+      case "updateCampaign": requireRole(account.role, "seller"); return updateCampaign(input, account);
+      case "updateProfile": {
+        requireRole(account.role, "seller");
+        const profile = sellerProfile(input);
+        db().prepare("UPDATE sellers SET name=?,platforms=?,otherPlatform=? WHERE id=?").run(profile.name, JSON.stringify(profile.platforms), profile.otherPlatform, account.id);
+        return;
+      }
+      case "saveChannel": requireRole(account.role, "seller"); return saveChannel(input, account);
+      case "removeChannel": requireRole(account.role, "seller"); return removeChannel(input, account);
       case "buyMembership": requireRole(account.role, "seller"); return buyMembership(input, account);
       case "payQuote": requireRole(account.role, "seller"); return payQuote(input, account);
-      case "createCharge": requireRole(account.role, "seller"); return await createCharge(account, input);
+      case "createCharge":
+        requireRole(account.role, "seller");
+        if (gateway().testMode && !testToolsEnabled()) throw new WorkspaceError("현재 충전 결제를 이용할 수 없어요.", 503);
+        return await createCharge(account, input);
       case "confirmCharge": requireRole(account.role, "seller"); return { chargeStatus: await confirmCharge(account, input) };
       case "failCharge": requireRole(account.role, "seller"); return failCharge(account, input);
       case "requestRefund": requireRole(account.role, "seller"); return requestRefund(account, input);
       case "changeStatus": return changeStatus(input, account);
-      case "saveMetrics": requireRole(account.role, "admin"); return saveMetrics(input);
+      case "saveMetrics": requireRole(account.role, "admin"); return saveMetrics(input, account);
+      case "setSellerAccess": requireRole(account.role, "admin"); return setSellerAccess(input, account);
+      case "saveCatalog": {
+        requireRole(account.role, "admin");
+        if (!saveCatalogSetting(input)) throw new WorkspaceError("판매 상태와 가격을 확인해 주세요. 정가 상품은 1,000원 이상으로 입력하세요.");
+        return;
+      }
       case "adjustWallet": requireRole(account.role, "admin"); return adjustWallet(input, account);
       case "refundCharge": requireRole(account.role, "admin"); return await refundCharge(account.name, input);
       case "rejectRefund": requireRole(account.role, "admin"); return rejectRefundRequest(account.name, input);

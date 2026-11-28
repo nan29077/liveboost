@@ -7,7 +7,9 @@
     "dev": "next dev --webpack --hostname 127.0.0.1 --port 3095",
     "build": "next build",
     "start": "next start --hostname 127.0.0.1 --port 3095",
-    "typecheck": "next typegen && tsc --noEmit"
+    "typecheck": "next typegen && tsc --noEmit",
+    "admin:hash": "node scripts/admin-password-hash.mjs",
+    "test:workspace": "node scripts/verify-workspace.mjs"
   },
   "dependencies": {
     "lucide-react": "^0.577.0",

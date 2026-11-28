@@ -1,0 +1,151 @@
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+
+// 로컬 개발용 SQLite 연결. 운영 전환 시 같은 테이블 구조로 PostgreSQL에 옮길 수 있게
+// 금액은 모두 정수(원), 시간은 ISO 문자열로 저장한다.
+const local = globalThis as typeof globalThis & { liveboostDb?: DatabaseSync; liveboostSchemaVersion?: number };
+
+const migrations: string[] = [
+  // 1: 첫 버전 테이블
+  `
+  CREATE TABLE IF NOT EXISTS sellers (
+    id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
+    passwordHash TEXT NOT NULL, salt TEXT NOT NULL, platforms TEXT NOT NULL, otherPlatform TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, accountId TEXT NOT NULL, expiresAt TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS memberships (
+    id TEXT PRIMARY KEY, ownerId TEXT NOT NULL, name TEXT NOT NULL, slots INTEGER NOT NULL,
+    remaining INTEGER NOT NULL CHECK (remaining BETWEEN 0 AND slots), expiresAt TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS campaigns (
+    id TEXT PRIMARY KEY, ownerId TEXT NOT NULL, requestKey TEXT NOT NULL, title TEXT NOT NULL, platform TEXT NOT NULL,
+    channelUrl TEXT NOT NULL, startsAt TEXT NOT NULL, notes TEXT NOT NULL, offerName TEXT NOT NULL,
+    price INTEGER, clickTarget INTEGER, slots INTEGER NOT NULL, membershipId TEXT REFERENCES memberships(id),
+    status TEXT NOT NULL, providerReference TEXT, clicks INTEGER, visits INTEGER, orders INTEGER, revenue INTEGER,
+    UNIQUE (ownerId, requestKey)
+  );
+  `,
+  // 2: 충전금 지갑, 원장, 결제(PG) 기록, 캠페인 과금 상태
+  `
+  ALTER TABLE sellers ADD COLUMN createdAt TEXT NOT NULL DEFAULT '';
+  ALTER TABLE campaigns ADD COLUMN billing TEXT NOT NULL DEFAULT 'none';
+  ALTER TABLE campaigns ADD COLUMN chargedAmount INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE campaigns ADD COLUMN createdAt TEXT NOT NULL DEFAULT '';
+  ALTER TABLE campaigns ADD COLUMN adminMemo TEXT NOT NULL DEFAULT '';
+  ALTER TABLE memberships ADD COLUMN price INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE memberships ADD COLUMN createdAt TEXT NOT NULL DEFAULT '';
+  CREATE TABLE IF NOT EXISTS wallets (
+    ownerId TEXT PRIMARY KEY,
+    balance INTEGER NOT NULL DEFAULT 0 CHECK (balance >= 0),
+    held INTEGER NOT NULL DEFAULT 0 CHECK (held >= 0),
+    updatedAt TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS ledger (
+    id TEXT PRIMARY KEY, ownerId TEXT NOT NULL, type TEXT NOT NULL,
+    amount INTEGER NOT NULL, balanceAfter INTEGER NOT NULL, heldAfter INTEGER NOT NULL,
+    refType TEXT NOT NULL, refId TEXT NOT NULL, memo TEXT NOT NULL, actor TEXT NOT NULL, createdAt TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS ledger_owner ON ledger (ownerId, createdAt);
+  CREATE TABLE IF NOT EXISTS payments (
+    id TEXT PRIMARY KEY, ownerId TEXT NOT NULL, orderId TEXT NOT NULL UNIQUE, orderName TEXT NOT NULL,
+    amount INTEGER NOT NULL CHECK (amount > 0), method TEXT NOT NULL, provider TEXT NOT NULL,
+    status TEXT NOT NULL, paymentKey TEXT UNIQUE, refundedAmount INTEGER NOT NULL DEFAULT 0,
+    refundRequestedAt TEXT, refundReason TEXT NOT NULL DEFAULT '',
+    virtualAccount TEXT, receiptUrl TEXT, failReason TEXT NOT NULL DEFAULT '',
+    requestedAt TEXT NOT NULL, approvedAt TEXT, updatedAt TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS payments_owner ON payments (ownerId, requestedAt);
+  CREATE TABLE IF NOT EXISTS payment_events (
+    id TEXT PRIMARY KEY, paymentId TEXT NOT NULL, kind TEXT NOT NULL, detail TEXT NOT NULL, createdAt TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS mock_pg_transactions (
+    paymentKey TEXT PRIMARY KEY, checkoutToken TEXT NOT NULL UNIQUE, orderId TEXT NOT NULL UNIQUE,
+    orderName TEXT NOT NULL, amount INTEGER NOT NULL, method TEXT NOT NULL, customerName TEXT NOT NULL,
+    status TEXT NOT NULL, cancelledAmount INTEGER NOT NULL DEFAULT 0,
+    successUrl TEXT NOT NULL, failUrl TEXT NOT NULL, virtualAccount TEXT, createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL
+  );
+  `,
+  // 3: 공개 사이트 콘텐츠와 고객 문의
+  `
+  CREATE TABLE IF NOT EXISTS site_business (
+    id INTEGER PRIMARY KEY CHECK (id = 1), name TEXT NOT NULL, representative TEXT NOT NULL,
+    registration TEXT NOT NULL, mailOrder TEXT NOT NULL, address TEXT NOT NULL,
+    email TEXT NOT NULL, phone TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS site_documents (
+    kind TEXT PRIMARY KEY CHECK (kind IN ('terms','privacy')), draft TEXT NOT NULL DEFAULT '',
+    body TEXT, updatedAt TEXT, publishedAt TEXT
+  );
+  CREATE TABLE IF NOT EXISTS site_notices (
+    id TEXT PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL, pinned INTEGER NOT NULL DEFAULT 0,
+    publishedAt TEXT, createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS service_tickets (
+    id TEXT PRIMARY KEY, ownerId TEXT, receiptHash TEXT NOT NULL UNIQUE, name TEXT NOT NULL, email TEXT NOT NULL,
+    category TEXT NOT NULL CHECK (category IN ('ads','payment','account','technical','other')),
+    title TEXT NOT NULL, status TEXT NOT NULL CHECK (status IN ('new','working','answered','closed')),
+    createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS service_tickets_owner ON service_tickets (ownerId, updatedAt);
+  CREATE INDEX IF NOT EXISTS service_tickets_email ON service_tickets (email, createdAt);
+  CREATE TABLE IF NOT EXISTS service_messages (
+    number INTEGER PRIMARY KEY, ticketId TEXT NOT NULL REFERENCES service_tickets(id),
+    author TEXT NOT NULL CHECK (author IN ('visitor','support','note')), body TEXT NOT NULL,
+    createdAt TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS service_messages_ticket ON service_messages (ticketId, number);
+  `,
+];
+
+export function db() {
+  if (local.liveboostDb && local.liveboostSchemaVersion === migrations.length) return local.liveboostDb;
+  let connection = local.liveboostDb;
+  if (!connection) {
+    const directory = process.env.LIVEBOOST_DATA_DIR || join(process.cwd(), ".data");
+    mkdirSync(directory, { recursive: true });
+    connection = new DatabaseSync(join(directory, "liveboost.sqlite"));
+    connection.exec("PRAGMA busy_timeout = 3000; PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
+  }
+  const currentVersion = connection.prepare("PRAGMA user_version");
+  if (Number(currentVersion.get()?.user_version) < migrations.length) {
+    connection.exec("BEGIN IMMEDIATE");
+    try {
+      for (let index = Number(currentVersion.get()?.user_version); index < migrations.length; index += 1) {
+        if (index === 1) {
+          // 첫 버전 DB에는 user_version 기록이 없으므로 이미 있는 컬럼은 건너뛴다.
+          for (const statement of migrations[index].split(";").map((part) => part.trim()).filter(Boolean)) {
+            try { connection.exec(statement); } catch (error) {
+              if (!(error instanceof Error && /duplicate column/i.test(error.message))) throw error;
+            }
+          }
+        } else {
+          connection.exec(migrations[index]);
+        }
+        connection.exec(`PRAGMA user_version = ${index + 1}`);
+      }
+      connection.exec("COMMIT");
+    } catch (error) {
+      connection.exec("ROLLBACK");
+      throw error;
+    }
+  }
+  local.liveboostDb = connection;
+  local.liveboostSchemaVersion = migrations.length;
+  return connection;
+}
+
+export function transaction<T>(run: () => T) {
+  const connection = db();
+  connection.exec("BEGIN IMMEDIATE");
+  try {
+    const result = run();
+    connection.exec("COMMIT");
+    return result;
+  } catch (error) {
+    connection.exec("ROLLBACK");
+    throw error;
+  }
+}
+
+export const nowIso = () => new Date().toISOString();

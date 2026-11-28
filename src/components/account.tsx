@@ -4,21 +4,11 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useState } from "react";
-import { Check, LockKeyhole, Radio } from "lucide-react";
+import { Check, FlaskConical, Radio, ShieldCheck, Store } from "lucide-react";
 import { platforms } from "@/lib/catalog";
-import type { Workspace } from "@/lib/workspace";
+import { workspaceAction } from "./ui";
 import { Brand } from "./brand";
 
-export async function workspaceAction(input: Record<string, unknown>): Promise<Workspace> {
-  const response = await fetch("/api/workspace", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(input),
-  });
-  const result = await response.json();
-  if (!response.ok) throw new Error(result.error ?? "잠시 후 다시 시도해 주세요.");
-  return result as Workspace;
-}
 
 export function AccountForm({ signup, next }: { signup: boolean; next: string }) {
   const [selected, setSelected] = useState<string[]>([]);
@@ -26,7 +16,7 @@ export function AccountForm({ signup, next }: { signup: boolean; next: string })
   const [error, setError] = useState("");
   const router = useRouter();
 
-  async function deliver(input: Record<string, unknown>, destination = next) {
+  async function deliver(input: Record<string, unknown>, destination = next || "/dashboard") {
     setError("");
     setBusy(true);
     try {
@@ -51,7 +41,7 @@ export function AccountForm({ signup, next }: { signup: boolean; next: string })
 
   return <div className="auth-layout">
     <aside className="auth-visual">
-      <Image src="/visuals/join.webp" alt="" fill sizes="(max-width: 850px) 0px, 45vw" />
+      <Image src="/visuals/pastel/join.webp" alt="" fill sizes="(max-width: 850px) 0px, 45vw" />
       <Brand />
       <div className="auth-visual-copy"><Radio size={26} aria-hidden /><h2>다음 라이브를<br />함께 준비해요.</h2><p>평소 쓰는 방송 플랫폼으로 시작하세요.</p></div>
     </aside>
@@ -81,11 +71,17 @@ export function AccountForm({ signup, next }: { signup: boolean; next: string })
           {error && <p className="form-error" role="alert">{error}</p>}
           <button type="submit" className="button primary full" disabled={busy}>{busy ? "처리 중…" : signup ? "라이브셀러로 가입하기" : "로그인"}</button>
         </form>
-        <p className="auth-switch">{signup ? "이미 계정이 있나요?" : "아직 계정이 없나요?"}{" "}<Link href={`${signup ? "/login" : "/signup"}?next=${encodeURIComponent(next)}`}>{signup ? "로그인" : "셀러 가입"}</Link></p>
-        {!signup && <section className="auth-demo"><LockKeyhole size={18} aria-hidden /><div><strong>로컬 체험</strong><p>체험 셀러의 신청과 검수 과정을 확인할 수 있어요.</p><div className="button-row">
-          <button className="button soft compact" onClick={() => void deliver({ action: "demo", role: "seller" })} disabled={busy}>체험 셀러</button>
-          <button className="button soft compact" onClick={() => void deliver({ action: "demo", role: "operator" }, "/operations")} disabled={busy}>체험 운영자</button>
-        </div></div></section>}
+        <p className="auth-switch">{signup ? "이미 계정이 있나요?" : "아직 계정이 없나요?"}{" "}<Link href={`${signup ? "/login" : "/signup"}${next ? `?next=${encodeURIComponent(next)}` : ""}`}>{signup ? "로그인" : "셀러 가입"}</Link></p>
+        {!signup && <section className="auth-demo" aria-labelledby="demo-title">
+          <div className="auth-demo-head"><FlaskConical size={18} aria-hidden /><strong id="demo-title">테스트 계정으로 바로 로그인</strong></div>
+          <p>비밀번호 없이 화면과 기능을 확인할 수 있는 개발용 계정이에요.</p>
+          <div className="demo-grid">
+            <button type="button" className="demo-button admin" onClick={() => void deliver({ action: "demo", role: "admin" }, "/admin")} disabled={busy}>
+              <ShieldCheck size={24} aria-hidden /><span><b>최고관리자</b><small>검수·결제·셀러 관리</small></span></button>
+            <button type="button" className="demo-button seller" onClick={() => void deliver({ action: "demo", role: "seller" }, next && next !== "/admin" ? next : "/dashboard")} disabled={busy}>
+              <Store size={24} aria-hidden /><span><b>라이브셀러</b><small>충전·광고 신청·성과</small></span></button>
+          </div>
+        </section>}
       </div>
     </main>
   </div>;

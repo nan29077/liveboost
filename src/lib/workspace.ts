@@ -1,7 +1,10 @@
 export type Status = "requested" | "approved" | "scheduled" | "live" | "completed" | "rejected" | "cancelled";
-export type Role = "seller" | "operator";
-export const sections = ["dashboard", "catalog", "membership", "apply", "schedule", "calculator", "operations"] as const;
+export type Billing = "none" | "unpaid" | "held" | "captured" | "released";
+export type Role = "seller" | "admin";
+export const sections = ["dashboard", "wallet", "catalog", "membership", "apply", "schedule", "calculator", "profile"] as const;
 export type Section = typeof sections[number];
+export const adminTabs = ["overview", "campaigns", "sellers", "payments", "ledger", "products", "integrations", "site", "inquiries"] as const;
+export type AdminTab = typeof adminTabs[number];
 
 export type Campaign = {
   id: string;
@@ -15,18 +18,111 @@ export type Campaign = {
   clickTarget: number | null;
   slots: number;
   status: Status;
+  billing: Billing;
+  chargedAmount: number;
+  createdAt: string;
+  adminMemo: string;
+  providerReference: string | null;
   clicks: number | null;
   visits: number | null;
   orders: number | null;
   revenue: number | null;
+  sellerName?: string;
+  ownerId?: string;
 };
 
 export type Membership = { name: string; slots: number; remaining: number; expiresAt: string };
+export type Wallet = { balance: number; held: number; totalCharged: number; totalSpent: number; totalRefunded: number; totalAdjusted: number };
+
+export type PaymentStatus = "ready" | "waiting_deposit" | "paid" | "failed" | "expired" | "partial_refunded" | "refunded";
+export type Payment = {
+  id: string;
+  orderId: string;
+  orderName: string;
+  amount: number;
+  method: string;
+  provider: string;
+  status: PaymentStatus;
+  refundedAmount: number;
+  refundRequestedAt: string | null;
+  refundReason: string;
+  virtualAccount: { bank: string; accountNumber: string; holder: string; dueAt: string } | null;
+  receiptUrl: string | null;
+  failReason: string;
+  requestedAt: string;
+  approvedAt: string | null;
+  paymentKey?: string | null;
+  sellerName?: string;
+  ownerId?: string;
+};
+
+export type LedgerType = "charge" | "hold" | "release" | "capture" | "purchase" | "refund" | "refund_reversal" | "adjust_credit" | "adjust_debit";
+export type LedgerEntry = {
+  id: string;
+  type: LedgerType;
+  amount: number;
+  balanceAfter: number;
+  heldAfter: number;
+  refType: string;
+  refId: string;
+  memo: string;
+  actor: string;
+  createdAt: string;
+  sellerName?: string;
+};
+
+export type SellerSummary = {
+  id: string;
+  name: string;
+  email: string;
+  platforms: string[];
+  createdAt: string;
+  balance: number;
+  held: number;
+  charged: number;
+  spent: number;
+  campaigns: number;
+  activeCampaigns: number;
+  membership: string | null;
+  demo: boolean;
+};
+
+export type AdminData = {
+  stats: {
+    sellers: number;
+    newSellers7d: number;
+    charged: number;
+    charged30d: number;
+    spent: number;
+    liability: number; // 셀러들이 보유한 충전금 + 예치금 합계 (미사용 부채)
+    held: number;
+    refunded: number;
+    pendingReview: number;
+    live: number;
+    refundRequests: number;
+    waitingDeposit: number;
+  };
+  daily: { date: string; charged: number; spent: number }[];
+  sellers: SellerSummary[];
+  payments: Payment[];
+  ledger: LedgerEntry[];
+  campaigns: Campaign[];
+  gateway: { id: string; name: string; testMode: boolean; methods: string[] };
+  media: { id: string; name: string; testMode: boolean };
+};
+
 export type Workspace = {
-  user: { role: Role; name: string; platforms: string[]; otherPlatform: string } | null;
+  user: { role: Role; name: string; email: string; platforms: string[]; otherPlatform: string; demo: boolean } | null;
   campaigns: Campaign[];
   membership: Membership | null;
+  wallet: Wallet | null;
+  payments: Payment[];
+  ledger: LedgerEntry[];
+  admin: AdminData | null;
+  testTools: boolean;
 };
+
+export const emptyWorkspace: Workspace = { user: null, campaigns: [], membership: null, wallet: null, payments: [], ledger: [], admin: null, testTools: false };
 
 export const statusLabel: Record<Status, string> = {
   requested: "검수 대기",
@@ -36,6 +132,43 @@ export const statusLabel: Record<Status, string> = {
   completed: "완료",
   rejected: "반려",
   cancelled: "취소",
+};
+
+export const billingLabel: Record<Billing, string> = {
+  none: "과금 없음",
+  unpaid: "결제 대기",
+  held: "광고비 예치",
+  captured: "광고비 차감",
+  released: "예치금 반환",
+};
+
+export const paymentStatusLabel: Record<PaymentStatus, string> = {
+  ready: "결제 진행 중",
+  waiting_deposit: "입금 대기",
+  paid: "충전 완료",
+  failed: "결제 실패",
+  expired: "결제 만료",
+  partial_refunded: "부분 환불",
+  refunded: "환불 완료",
+};
+
+export const ledgerLabel: Record<LedgerType, string> = {
+  charge: "충전",
+  hold: "광고비 예치",
+  release: "예치금 반환",
+  capture: "광고 집행 차감",
+  purchase: "멤버십 구매",
+  refund: "환불",
+  refund_reversal: "환불 실패 복원",
+  adjust_credit: "관리자 지급",
+  adjust_debit: "관리자 차감",
+};
+
+/** 사용 가능 금액(balance)이 늘어나는 원장 유형 */
+export const ledgerSign: Record<LedgerType, 1 | -1 | 0> = {
+  charge: 1, release: 1, refund_reversal: 1, adjust_credit: 1,
+  hold: -1, purchase: -1, refund: -1, adjust_debit: -1,
+  capture: 0,
 };
 
 export function seoulTime(iso: string, options: Intl.DateTimeFormatOptions) {

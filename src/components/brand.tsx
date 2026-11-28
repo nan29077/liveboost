@@ -1,9 +1,10 @@
+import Image from "next/image";
 import Link from "next/link";
-import { Zap } from "lucide-react";
 
-export function Brand() {
-  return <Link className="brand" href="/" aria-label="라이브부스트 홈">
-    <span className="brand-mark"><Zap size={20} fill="currentColor" strokeWidth={2.5} aria-hidden /></span>
+export function Brand({ href = "/" }: { href?: string }) {
+  const Anchor = href.startsWith("#") ? "a" : Link;
+  return <Anchor className="brand" href={href} aria-label="라이브부스트 홈">
+    <Image src="/brand/mark-pastel.png" width={36} height={36} alt="" className="brand-mark" unoptimized />
     <span>LIVE<span>BOOST</span></span>
-  </Link>;
+  </Anchor>;
 }

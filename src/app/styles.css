@@ -45,14 +45,8 @@ h1, h2, p { margin: 0; }
 .inline-link { color: #2549cb; font-weight: 750; text-decoration: underline; text-underline-offset: .2em; }
 
 /* Public guide */
-html:has(.landing) { scroll-snap-type: y proximity; }
 .landing { color: #fff; --primary: #345dff; --primary-hover: #2447d5; }
-.landing-header { position: fixed; inset: 0 0 auto; z-index: 10; min-height: 78px; padding: 0 clamp(1.15rem, 6vw, 6.25rem); display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 1.25rem; background: linear-gradient(180deg, #080d21ec, #080d21a3 75%, transparent); }
-.landing-menu, .landing-account { display: flex; align-items: center; gap: clamp(.85rem, 2.7vw, 2.6rem); }
-.landing-menu { color: #ebeffb; font-size: .93rem; font-weight: 650; }
-.landing-account { justify-content: flex-end; gap: 1.15rem; font-size: .9rem; font-weight: 700; white-space: nowrap; }
-.landing-menu a:hover, .landing-account > a:not(.button):hover { color: #b7c9ff; }
-.chapter { position: relative; isolation: isolate; display: flex; align-items: center; min-height: 100vh; min-height: 100svh; scroll-snap-align: start; overflow: hidden; background: #080e25; }
+.chapter { position: relative; isolation: isolate; scroll-snap-align: start; overflow: hidden; background: #080e25; }
 .chapter-photo { z-index: -2; object-fit: cover; object-position: 69% 47%; }
 .chapter::after { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(90deg, #070c20f5 0%, #080f24e6 22%, #080f24ad 43%, #080f242c 68%, #080f2416 100%), linear-gradient(0deg, #070c20c0, transparent 27%); }
 .chapter[data-chapter="hero"] .chapter-photo { object-position: 69% 44%; }
@@ -70,7 +64,6 @@ html:has(.landing) { scroll-snap-type: y proximity; }
 .chapter-nav a span { width: 7px; height: 7px; border-radius: 50%; background: #ffffff8f; }
 .chapter-nav a[aria-current] span { background: #fff; outline: 1px solid #b6c9ff; outline-offset: 3px; }
 .next-chapter { position: absolute; bottom: 1.3rem; left: 50%; translate: -50%; display: flex; align-items: center; gap: .4rem; border: 1px solid #ffffff42; border-radius: 3rem; padding: .49rem .72rem; font-size: .8rem; color: #e8efff; background: #09132886; white-space: nowrap; }
-.start-steps { display: flex; gap: .65rem 1.3rem; flex-wrap: wrap; padding-left: 1.2rem; color: #d6e4fc; margin: 1rem 0 0; font-size: .92rem; }
 .landing-footer { position: absolute; bottom: 1rem; left: clamp(1.4rem, 6.5vw, 7rem); right: clamp(2.6rem, 6.5vw, 7rem); display: flex; justify-content: space-between; gap: 1rem; font-size: .82rem; color: #c8d8eb; border-top: 1px solid #ffffff34; padding-top: .85rem; }
 
 /* Account entry */
@@ -219,16 +212,8 @@ summary { cursor: pointer; color: #2445b9; font-weight: 700; font-size: .9rem; }
   .workspace-sidebar a { padding-inline: .62rem; }
 }
 @media (max-width: 700px) {
-  .landing-header { min-height: 65px; grid-template-columns: 1fr auto; gap: .5rem; }
-  .landing-menu { display: none; }
-  .landing-account { gap: .67rem; }
-  .landing-header .brand { font-size: 1.12rem; }
-  .landing-header .brand-mark { width: 32px; height: 32px; }
-  .chapter { align-items: end; }
-  .chapter-inner { width: auto; margin-left: 1.3rem; margin-right: 2.7rem; padding-block: 38svh 5.65rem; }
+  .chapter-inner { width: auto; }
   .chapter h1, .chapter h2 { font-size: clamp(2.25rem, 8.3vw, 3.65rem); letter-spacing: -.075em; }
-  .chapter::after, .chapter[data-chapter="products"]::after, .chapter[data-chapter="join"]::after { background: linear-gradient(0deg, #070d22 6%, #071022ec 32%, #07102283 64%, #07102222 100%); }
-  .chapter-photo { object-position: 66% top; }
   .chapter-nav { right: .42rem; }
   .chapter-nav a { width: 20px; height: 22px; }
   .chapter-actions { margin-top: 1.2rem; }
@@ -247,6 +232,5 @@ summary { cursor: pointer; color: #2445b9; font-weight: 700; font-size: .9rem; }
 }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
-  html:has(.landing) { scroll-snap-type: none; }
   *, *::before, *::after { transition: none !important; }
 }

@@ -47,3 +47,13 @@ export const offerPrice = (offer: Offer) => {
   if (offer.price === null) return offer.priceKind === "performance" ? "성과형 견적" : "별도 견적";
   return `${won(offer.price)}${offer.priceKind === "from" ? "~" : ""}`;
 };
+
+// 충전 정책(시안). 실제 PG 계약·정산 조건에 맞춰 조정한다. 금액은 부가세 포함 기준.
+export const chargePolicy = {
+  min: 10000,
+  max: 3000000,
+  unit: 1000,
+  presets: [50000, 100000, 300000, 500000, 1000000],
+  pendingMinutes: 30, // 결제창을 연 뒤 이 시간이 지나면 만료
+};
+export const vatOf = (amount: number) => Math.round(amount / 11);

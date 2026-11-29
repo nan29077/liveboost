@@ -128,6 +128,8 @@
 .table-wrap { overflow-x: auto; padding: 0; }
 .data-table { width: 100%; min-width: 760px; border-collapse: collapse; font-size: .9rem; }
 .data-table .button { white-space: nowrap; }
+/* 결제·환불 표는 1024px 화면(본문 약 700px)에서도 가로 스크롤 없이 환불 입력칸이 보이게 한다. */
+.data-table.payments-table { min-width: 620px; }
 .data-table th { text-align: left; font-size: .78rem; color: var(--muted); font-weight: 800; padding: .8rem .9rem; background: #f6f8fd; border-bottom: 1px solid var(--border); white-space: nowrap; }
 .data-table td { padding: .8rem .9rem; border-bottom: 1px solid var(--border); vertical-align: top; }
 .data-table tbody tr:last-child td { border-bottom: 0; }
@@ -178,6 +180,7 @@
 .demo-button small { display: block; font-size: .78rem; opacity: .85; }
 .demo-button.admin { background: linear-gradient(135deg, #10215f, #22379a); }
 .demo-button.seller { background: linear-gradient(135deg, #2f5bff, #7a54ff); }
+.demo-button.agency { background: linear-gradient(135deg, #0f6f8f, #2aa3c7); }
 
 /* 모의 결제창 */
 .pay-screen { min-height: 100svh; display: grid; place-items: center; padding: 1.2rem; background: #2a2f3d; }

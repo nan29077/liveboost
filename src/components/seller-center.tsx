@@ -383,7 +383,11 @@ export function Apply({ workspace, initialOffer, initialChannel, update, busy }:
           <input type="number" min={offer.minQuantity} max={offer.maxQuantity} value={quantity || ""} onChange={(event) => setQuantity(Number(event.target.value))} required />
         </label>}
         {slots && <label>사용할 슬롯<input type="number" min={1} max={membership?.remaining || 1} value={slotCount} onChange={(event) => setSlotCount(Number(event.target.value))} required /></label>}
-        {!offer && !slots ? <p className="subtle">{initialOffer ? "이 상품은 현재 신청할 수 없어요. 다른 상품을 선택해 주세요." : "신청 가능한 상품을 선택해 주세요."}</p>
+        {agency && choices.length === 0 && <div className="guide-note" role="status">
+          <strong>아직 신청할 수 있는 광고 상품이 없어요.</strong>
+          <p>에이전시 광고는 최고관리자가 상품별 에이전시 공급가를 등록한 뒤에 신청할 수 있어요. 공급가가 셀러 판매가보다 높은 상품도 목록에서 빠져요. 오른쪽 아래 문의하기로 공급가 등록을 요청해 주세요.</p>
+        </div>}
+        {!offer && !slots ? (agency && choices.length === 0) ? null : <p className="subtle">{initialOffer ? "이 상품은 현재 신청할 수 없어요. 다른 상품을 선택해 주세요." : "신청 가능한 상품을 선택해 주세요."}</p>
           : slots ? <div className="summary-box"><span>예상 클릭 목표</span><strong>{number(slotCount * clickTargetPerSlot)}회</strong><span>사용 가능 슬롯 {membership?.remaining ?? 0}개 · 충전금 차감 없음</span></div>
           : quote ? <div className="summary-box"><span>견적 상품</span><strong>{offer && offerPrice(offer)}</strong><span>운영팀이 견적을 등록하면 &lsquo;내 광고&rsquo;에서 충전금으로 결제할 수 있어요.</span></div>
           : <dl className="receipt">

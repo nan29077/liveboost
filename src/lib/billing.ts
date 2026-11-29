@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { chargePolicy, won } from "./catalog";
 import { db, nowIso, transaction } from "./db";
 import { gateway, gatewayById, GatewayError, paymentMethodLabel, type PaymentMethod, type WebhookEvent } from "./payments";
-import { wallet } from "./wallet";
+import { wallet, WalletError, walletSummary } from "./wallet";
 import type { Payment } from "./workspace";
 
 // 충전(결제) 흐름
@@ -153,7 +153,16 @@ export async function refundCharge(adminName: string, input: Record<string, unkn
   if (!pg) throw new BillingError("결제사 설정을 확인해 주세요.", 500);
   const ref = { refType: "payment" as const, refId: payment.id, memo: `환불 (${payment.orderId}) · ${reason}`, actor: adminName };
   // 1단계: 충전금을 먼저 회수해 그 사이에 광고비로 쓰이지 않게 한다.
-  transaction(() => wallet.refund(payment.ownerId, amount, ref));
+  try {
+    transaction(() => wallet.refund(payment.ownerId, amount, ref));
+  } catch (error) {
+    if (!(error instanceof WalletError)) throw error;
+    // 셀러용 "먼저 충전해 주세요" 대신 관리자가 할 일을 안내한다.
+    const available = walletSummary(payment.ownerId).balance;
+    throw new BillingError(available > 0
+      ? `회원의 사용 가능 충전금이 ${won(available)}이라 ${won(amount)}을 회수할 수 없어요. 환불 금액을 ${won(available)} 이하로 줄이거나, 예치 중인 광고를 정리한 뒤 다시 시도해 주세요.`
+      : "회원의 사용 가능 충전금이 없어 환불할 수 없어요. 이미 광고비로 쓰였거나 예치 중인지 회원 원장을 확인해 주세요.", 409);
+  }
   try {
     await pg.cancel({ paymentKey: payment.paymentKey, amount, reason });
   } catch (error) {

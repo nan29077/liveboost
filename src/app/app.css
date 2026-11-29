@@ -177,6 +177,7 @@
 .demo-button b { display: block; font-size: 1rem; }
 .demo-button small { display: block; font-size: .78rem; opacity: .85; }
 .demo-button.admin { background: linear-gradient(135deg, #10215f, #22379a); }
+.demo-button.agency { background: linear-gradient(135deg, #0f6b6b, #1f9a8a); }
 .demo-button.seller { background: linear-gradient(135deg, #2f5bff, #7a54ff); }
 
 /* 모의 결제창 */

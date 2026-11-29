@@ -79,7 +79,7 @@ export function AccountForm({ signup, next, testTools, agencySignup = false, inv
           <div className="demo-grid">
             <button type="button" className="demo-button admin" onClick={() => void deliver({ action: "demo", role: "admin" })} disabled={busy}>
               <ShieldCheck size={24} aria-hidden /><span><b>최고관리자</b><small>검수·결제·셀러 관리</small></span></button>
-            <button type="button" className="demo-button" onClick={() => void deliver({ action: "demo", role: "agency" })} disabled={busy}>
+            <button type="button" className="demo-button agency" onClick={() => void deliver({ action: "demo", role: "agency" })} disabled={busy}>
               <Building2 size={24} aria-hidden /><span><b>에이전시</b><small>소속 셀러·대리 집행</small></span></button>
             <button type="button" className="demo-button seller" onClick={() => void deliver({ action: "demo", role: "seller" })} disabled={busy}>
               <Store size={24} aria-hidden /><span><b>라이브셀러</b><small>충전·광고 신청·성과</small></span></button>

@@ -295,6 +295,8 @@ function Sellers({ data, busy, update }: { data: AdminData; busy: boolean; updat
 function PaymentRow({ payment, busy, update }: { payment: Payment; busy: boolean; update: Update }) {
   const [open, setOpen] = useState<"refund" | "reject" | null>(null);
   const refundable = payment.amount - payment.refundedAmount;
+  // 이미 광고비로 쓴 충전금은 회수할 수 없으므로 사용 가능 충전금을 넘지 않게 제안한다.
+  const recoverable = Math.max(0, Math.min(refundable, payment.ownerBalance ?? refundable));
   const canRefund = payment.status === "paid" || payment.status === "partial_refunded";
   async function refund(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -323,11 +325,11 @@ function PaymentRow({ payment, busy, update }: { payment: Payment; busy: boolean
     </tr>
     {open === "refund" && <tr className="expand-row"><td colSpan={6}>
       <form className="adjust-form" onSubmit={refund}>
-        <label>환불 금액 (원)<input name="amount" type="number" min={1} max={refundable} defaultValue={refundable} required /></label>
+        <label>환불 금액 (원)<input name="amount" type="number" min={1} max={refundable} defaultValue={recoverable || ""} required /></label>
         <label className="grow">사유<input name="reason" maxLength={300} defaultValue={payment.refundReason} placeholder="환불 사유" /></label>
         <button className="button primary compact" disabled={busy}>PG 환불 실행</button>
       </form>
-      <p className="small-note">셀러의 사용 가능 충전금에서 먼저 회수한 뒤 PG 취소를 요청해요. 충전금이 부족하면 환불되지 않아요.</p>
+      <p className="small-note">환불 가능 결제액 {krw(refundable)}{payment.ownerBalance !== undefined && ` · 회원의 사용 가능 충전금 ${krw(payment.ownerBalance)}`}. 사용 가능 충전금에서 먼저 회수한 뒤 PG 취소를 요청하므로, 충전금보다 많이 환불할 수 없어요.</p>
     </td></tr>}
     {open === "reject" && <tr className="expand-row"><td colSpan={6}>
       <form className="adjust-form" onSubmit={reject}>
@@ -364,7 +366,7 @@ function Payments({ data, busy, update, initialFilter }: { data: AdminData; busy
       <div className="filters scroll-x">{filters.map(([id, label]) => <button key={id} aria-pressed={tab === id} onClick={() => setTab(id)}>{label}</button>)}</div>
       <SearchBox value={query} onChange={setQuery} placeholder="주문번호·셀러 검색" />
     </div>
-    {visible.length ? <div className="table-wrap card"><table className="data-table">
+    {visible.length ? <div className="table-wrap card"><table className="data-table payments-table">
       <thead><tr><th>요청 일시</th><th>셀러</th><th>수단</th><th>금액</th><th>상태</th><th>관리</th></tr></thead>
       <tbody>{visible.map((payment) => <PaymentRow key={payment.id} payment={payment} busy={busy} update={update} />)}</tbody>
     </table></div> : <Empty icon={CreditCard} title="해당하는 결제가 없어요" />}

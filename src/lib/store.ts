@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomInt, randomUUID, scrypt, timingSafeEqual } from "node:crypto";
 import { avatars, validAvatar } from "./avatars";
-import { clickTargetPerSlot, currentCatalog, platforms } from "./catalog";
+import { clickTargetPerSlot, currentCatalog, platforms, won } from "./catalog";
 import { catalogSettings, saveMediaTerms, saveOfferTermsAndPricing, saveSellerPrice, sellerPrices } from "./catalog-store";
 import { BillingError, confirmCharge, createCharge, expireStalePayments, failCharge, paymentFromRow, refundCharge, rejectRefundRequest, requestRefund } from "./billing";
 import { db, nowIso, transaction } from "./db";
@@ -200,8 +200,9 @@ function adminData(): AdminData {
       prices: sellerPrices(String(row.id)),
       accessHistory: (accessHistory.get(String(row.id)) ?? []).map(({ sellerId: _sellerId, ...event }) => event),
     }) as unknown as SellerSummary);
-  const payments = db().prepare("SELECT p.*, s.name AS sellerName FROM payments p LEFT JOIN sellers s ON s.id = p.ownerId ORDER BY p.requestedAt DESC LIMIT 200").all().map(paymentFromRow);
-  const pendingPayments = db().prepare(`SELECT p.*, s.name AS sellerName FROM payments p LEFT JOIN sellers s ON s.id = p.ownerId
+  const payments = db().prepare("SELECT p.*, s.name AS sellerName, COALESCE(w.balance, 0) AS ownerBalance FROM payments p LEFT JOIN sellers s ON s.id = p.ownerId LEFT JOIN wallets w ON w.ownerId = p.ownerId ORDER BY p.requestedAt DESC LIMIT 200").all().map(paymentFromRow);
+  const pendingPayments = db().prepare(`SELECT p.*, s.name AS sellerName, COALESCE(w.balance, 0) AS ownerBalance FROM payments p LEFT JOIN sellers s ON s.id = p.ownerId
+    LEFT JOIN wallets w ON w.ownerId = p.ownerId
     WHERE p.refundRequestedAt IS NOT NULL OR p.status = 'waiting_deposit'
     ORDER BY COALESCE(p.refundRequestedAt, p.requestedAt) DESC`).all().map(paymentFromRow);
   const ledger = db().prepare("SELECT l.*, s.name AS sellerName FROM ledger l LEFT JOIN sellers s ON s.id = l.ownerId ORDER BY l.createdAt DESC LIMIT 300").all() as unknown as LedgerEntry[];
@@ -708,7 +709,12 @@ function adjustWallet(input: Input, account: Account) {
   transaction(() => {
     const ref = { refType: "admin" as const, refId: randomUUID(), memo, actor: account.name };
     if (amount > 0) wallet.adjustCredit(sellerId, amount, ref);
-    else wallet.adjustDebit(sellerId, -amount, ref);
+    else {
+      try { wallet.adjustDebit(sellerId, -amount, ref); } catch (error) {
+        if (!(error instanceof WalletError)) throw error;
+        throw new WorkspaceError(`회원의 사용 가능 충전금은 ${won(walletSummary(sellerId).balance)}이에요. 그보다 많이 차감할 수 없어요.`, 409);
+      }
+    }
   });
 }
 

@@ -76,6 +76,8 @@ export type Payment = {
   paymentKey?: string | null;
   sellerName?: string;
   ownerId?: string;
+  /** 관리자 화면 전용: 결제 회원의 사용 가능 충전금 */
+  ownerBalance?: number;
 };
 
 export type LedgerType = "charge" | "hold" | "release" | "capture" | "purchase" | "refund" | "refund_reversal" | "adjust_credit" | "adjust_debit";

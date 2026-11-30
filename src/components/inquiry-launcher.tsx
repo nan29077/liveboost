@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { ArrowLeft, Check, Copy, LifeBuoy, MessageCircle, RefreshCw, Search, Send, X } from "lucide-react";
-import { type FormEvent, useRef, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { serviceRequest } from "@/lib/service-client";
 import { categoryLabels, inquiryStatus, type Inquiry, type InquiryInbox } from "@/lib/service-data";
 import { seoulTime } from "@/lib/workspace";
@@ -15,6 +15,7 @@ const questions = [
 const shortRef = (id: string) => `LB-${id.slice(0, 8).toUpperCase()}`;
 const time = (date: string) => seoulTime(date, { month: "short", day: "numeric", hour: "numeric", minute: "numeric" });
 type View = "home" | "new" | "inbox" | "thread";
+const inquiryDialogId = "liveboost-inquiry";
 
 export function InquiryLauncher() {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -35,19 +36,25 @@ export function InquiryLauncher() {
     setView(next);
   }
 
-  async function refreshInbox() {
+  const refreshInbox = useCallback(async () => {
     const data = await serviceRequest<InquiryInbox>(undefined, "inbox");
     setInbox(data);
     return data;
-  }
+  }, []);
+
+  useEffect(() => {
+    if (dialog.current?.open) void refreshInbox().catch(() => {});
+  }, [refreshInbox]);
 
   function open() {
+    const panel = dialog.current;
+    if (!panel || panel.open) return;
     setInbox(null);
     setTicket(null);
     setReceipt("");
     pendingReceipt.current = "";
     go("home");
-    dialog.current?.showModal();
+    panel.showModal();
     void refreshInbox().catch(() => {});
   }
 
@@ -97,17 +104,20 @@ export function InquiryLauncher() {
   }
 
   return <>
-    <button type="button" className="inquiry-launcher" ref={launcher} aria-label="문의하기" onClick={open}>
+    <button type="button" className="inquiry-launcher" ref={launcher} aria-label="문의하기" aria-haspopup="dialog" aria-controls={inquiryDialogId}
+      {...{ commandfor: inquiryDialogId, command: "show-modal" }} onClick={(event) => { event.preventDefault(); open(); }}>
       <MessageCircle size={21} aria-hidden /><span>문의하기</span>
     </button>
-    <dialog className="inquiry-dialog" ref={dialog} aria-labelledby="inquiry-heading" onClose={() => launcher.current?.focus()} onCancel={(event) => { if (busy) event.preventDefault(); }} onClick={(event) => {
+    <dialog className="inquiry-dialog" id={inquiryDialogId} ref={dialog} suppressHydrationWarning aria-labelledby="inquiry-heading"
+      onClose={() => launcher.current?.focus({ preventScroll: true })} onCancel={(event) => { if (busy) event.preventDefault(); }} onClick={(event) => {
       if (!busy && event.target === dialog.current) dialog.current?.close();
     }}>
       <section className="inquiry-dialog-panel">
         <header className="inquiry-header">
           {view !== "home" && <button className="icon-button" type="button" aria-label="문의 홈" disabled={busy} onClick={() => go(view === "thread" ? "inbox" : "home")}><ArrowLeft size={20} aria-hidden /></button>}
           <div><span>라이브부스트 고객지원</span><h2 id="inquiry-heading">{view === "new" ? "새 문의" : view === "inbox" ? "내 문의 · 접수 조회" : view === "thread" ? "문의 내역" : "무엇을 도와드릴까요?"}</h2></div>
-          <button className="icon-button" disabled={busy} type="button" aria-label="문의 닫기" onClick={() => dialog.current?.close()}><X size={20} aria-hidden /></button>
+          <button className="icon-button" disabled={busy} type="button" aria-label="문의 닫기" {...{ commandfor: inquiryDialogId, command: "close" }}
+            onClick={(event) => { event.preventDefault(); dialog.current?.close(); }}><X size={20} aria-hidden /></button>
         </header>
         <div className="inquiry-content">
           {error && <p className="form-error" role="alert">{error}</p>}

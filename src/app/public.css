@@ -137,7 +137,6 @@ body:has(.landing) {
   margin-inline: auto;
   padding-block: var(--chapter-header-clearance) 1rem;
   overflow-y: auto;
-  overscroll-behavior-y: contain;
   scrollbar-width: thin;
 }
 .chapter-copy { max-width: min(44rem, 57%); }

@@ -10,32 +10,32 @@ import { SiteFooter } from "./site-experience";
 const chapters = [
   {
     id: "intro", nav: "서비스 소개", image: "hero", icon: Radio, label: "라이브커머스 셀러 전용 광고 플랫폼",
-    lines: ["라이브 방송에,", "쇼핑 고객을."],
-    description: "다음 라이브의 예고부터 방송 당일 유입까지. 방송 일정과 판매 목표에 맞는 광고로 내 상품을 더 많은 고객에게 소개하세요.",
-    cta: "라이브셀러로 가입하기", href: "/signup", more: "광고 상품 전체 보기", moreHref: "/products",
+    lines: ["내 라이브에,", "쇼핑할 고객을."],
+    description: "다음 방송의 특가를 미리 알리고, 방송이 열리면 관심 고객을 판매 페이지로 연결하세요. 상품과 방송 일정에 맞는 광고를 고를 수 있어요.",
+    cta: "라이브셀러로 시작하기", href: "/signup", more: "맞춤 광고 상품 보기", moreHref: "/products",
   },
   {
-    id: "channels", nav: "방송 플랫폼", image: "channels", icon: Radio, label: "여러 채널을 운영하는 라이브셀러",
-    lines: ["방송은 익숙한 채널에서.", "홍보는 라이브부스트에서."],
-    description: "그립, 클릭메이트, 네이버 쇼핑라이브, 유튜브 등. 지금 방송하는 채널을 등록하고 방송이나 쇼핑 페이지로 연결되는 광고를 신청하세요.",
+    id: "channels", nav: "방송 플랫폼", image: "channels", icon: Radio, label: "셀러의 방송 채널에 맞춘 광고",
+    lines: ["방송은 내 채널에서,", "광고는 채널에 맞게."],
+    description: "그립, 클릭메이트, 네이버 쇼핑라이브, 유튜브 등에서 방송하시나요? 방송 주소나 쇼핑 페이지를 광고에 연결해 고객이 바로 찾아올 수 있게 하세요.",
     cta: "방송 플랫폼 확인하기", href: "/guide/platforms", more: "내 채널로 셀러 가입", moreHref: "/signup",
   },
   {
-    id: "products", nav: "광고 상품", image: "products", icon: Layers3, label: "라이브 방송 전·중·후 광고",
-    lines: ["방송 일정에 맞춰", "광고를 고르세요."],
-    description: "사전 알림, 방송 당일 유입, 구매 전환까지. 한 회차에는 개별 광고나 패키지를, 정기 방송에는 월정액 슬롯을 비교해 보세요.",
+    id: "products", nav: "광고 상품", image: "products", icon: Layers3, label: "방송 단계별 광고 상품",
+    lines: ["예고부터 유입까지,", "방송에 맞는 광고."],
+    description: "특가 예고, 방송 당일 유입, 방송 후 구매 유도. 이번 회차에 필요한 개별 광고나 패키지를 선택하고, 정기 방송은 월정액 슬롯으로 준비하세요.",
     cta: "광고 상품 비교하기", href: "/products", more: "월정액 슬롯 보기", moreHref: "/products/membership",
   },
   {
-    id: "results", nav: "광고 성과", image: "performance", icon: BarChart3, label: "라이브셀러를 위한 방송별 성과",
-    lines: ["광고비를 쓰기 전에", "방송 손익부터 계산하세요."],
-    description: "광고 예산과 객단가로 손익분기 전환율을 확인하세요. 집행 후에는 광고 클릭, 상품 방문, 구매를 각각 살펴 다음 방송의 예산을 정할 수 있어요.",
+    id: "results", nav: "광고 성과", image: "performance", icon: BarChart3, label: "라이브셀러를 위한 예산·성과 관리",
+    lines: ["광고 성과를 보고,", "다음 예산을 설계."],
+    description: "집행 전에는 객단가와 예산으로 손익분기 전환율을 계산하세요. 집행 후에는 광고 클릭, 상품 방문, 구매를 비교해 다음 방송에 투자할 금액을 정하세요.",
     cta: "라이브 광고 효과 계산하기", href: "/calculator", more: "셀러 센터 둘러보기", moreHref: "/dashboard",
   },
   {
-    id: "start", nav: "셀러 가입", image: "join", icon: CalendarDays, label: "다음 방송을 준비하는 셀러라면",
-    lines: ["내 라이브 일정이", "첫 광고의 시작."],
-    description: "라이브셀러로 가입하고 방송 채널을 등록하세요. 다음 방송의 주소와 시작 시간을 입력하면 원하는 광고를 신청할 수 있어요.",
+    id: "start", nav: "셀러 가입", image: "join", icon: CalendarDays, label: "라이브셀러의 첫 광고 신청",
+    lines: ["다음 라이브에", "맞춤 광고를 더하세요."],
+    description: "라이브셀러로 가입한 뒤 방송 주소와 시작 시간을 등록하세요. 상품을 미리 알릴지, 방송 당일 고객을 모을지에 따라 광고를 선택할 수 있어요.",
     cta: "라이브셀러로 가입하기", href: "/signup", more: "이미 셀러라면 로그인", moreHref: "/login",
   },
 ];
@@ -76,9 +76,8 @@ export function Landing() {
     if (!root || !pages) return;
     const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
     let wheelAt = -Infinity;
-    let wheelDelta = 0;
-    let wheelUsed = false;
-    let wheelDestination: number | null = null;
+    let wheelDirection = 0;
+    let wheelTarget: { index: number; at: number } | null = null;
     let swipe: { x: number; y: number; index: number; mode?: "page" | "native" } | null = null;
 
     function goTo(index: number) {
@@ -87,35 +86,36 @@ export function Landing() {
     }
 
     function wheel(event: WheelEvent) {
-      if (!pages || event.ctrlKey || event.metaKey || Math.abs(event.deltaX) > Math.abs(event.deltaY) || event.deltaY === 0) return;
+      if (!pages || !event.cancelable || event.ctrlKey || event.metaKey || Math.abs(event.deltaX) > Math.abs(event.deltaY) || event.deltaY === 0) return;
       if (event.target instanceof Element && event.target.closest("[data-guide-menu], .public-navigation.is-open")) return;
       const direction = Math.sign(event.deltaY);
       if (canScrollInside(event.target, direction)) return;
       event.preventDefault();
 
       const now = performance.now();
-      if (now - wheelAt > 150) {
-        wheelUsed = false;
-        wheelDelta = 0;
-      }
+      const changedDirection = direction !== wheelDirection;
+      const sameGesture = !changedDirection && now - wheelAt < 150;
       wheelAt = now;
-      if (wheelUsed) return;
-      if (wheelDestination !== null && Math.abs(pages.scrollTop - wheelDestination * pages.clientHeight) > 3 &&
-        Math.abs(pages.scrollTop / pages.clientHeight - pageIndex(pages)) > .01) return;
-      const multiplier = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? pages.clientHeight : 1;
-      wheelDelta = (Math.sign(wheelDelta) === direction ? wheelDelta : 0) + event.deltaY * multiplier;
-      if (Math.abs(wheelDelta) < 24) return;
+      wheelDirection = direction;
+      if (sameGesture) return;
 
-      wheelUsed = true;
-      const next = pageIndex(pages) + direction;
+      // An immediate reversal should return to the previous chapter even if the animation is still in motion.
+      const from = changedDirection && wheelTarget && now - wheelTarget.at < 450 ? wheelTarget.index : pageIndex(pages);
+      const next = from + direction;
       if (next < 0 || next >= chapters.length) return;
-      wheelDestination = next;
+      wheelTarget = { index: next, at: now };
       goTo(next);
+    }
+
+    function syncActive() {
+      if (!pages) return;
+      if (wheelTarget && Math.abs(pages.scrollTop - wheelTarget.index * pages.clientHeight) <= 1) wheelTarget = null;
+      setActive(pageIndex(pages));
     }
 
     function keydown(event: KeyboardEvent) {
       if (!pages || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
-      if (event.target instanceof Element && event.target.closest("a, button, input, select, textarea, [contenteditable], [data-guide-menu]")) return;
+      if (event.target instanceof Element && event.target.closest("a, button, input, select, textarea, [contenteditable], [data-guide-menu], dialog[open]")) return;
       if (event.key === "Home" || event.key === "End") {
         event.preventDefault();
         goTo(event.key === "Home" ? 0 : chapters.length - 1);
@@ -157,13 +157,18 @@ export function Landing() {
     function touchcancel() { swipe = null; }
 
     root.addEventListener("wheel", wheel, { passive: false });
+    pages.addEventListener("scroll", syncActive, { passive: true });
+    window.addEventListener("resize", syncActive);
     window.addEventListener("keydown", keydown);
     pages.addEventListener("touchstart", touchstart, { passive: true });
     pages.addEventListener("touchmove", touchmove, { passive: false });
     pages.addEventListener("touchend", touchend, { passive: true });
     pages.addEventListener("touchcancel", touchcancel);
+    syncActive();
     return () => {
       root.removeEventListener("wheel", wheel);
+      pages.removeEventListener("scroll", syncActive);
+      window.removeEventListener("resize", syncActive);
       window.removeEventListener("keydown", keydown);
       pages.removeEventListener("touchstart", touchstart);
       pages.removeEventListener("touchmove", touchmove);
@@ -178,7 +183,7 @@ export function Landing() {
     <nav className="chapter-nav" aria-label="소개 페이지 이동">
       {chapters.map(({ id, nav }, index) => <a key={id} href={`#${id}`} aria-label={nav} aria-current={active === index ? "location" : undefined} title={nav}><span /></a>)}
     </nav>
-    <main className="landing-pages" ref={viewport} onScroll={(event) => setActive(pageIndex(event.currentTarget))}>
+    <main className="landing-pages" ref={viewport}>
       {chapters.map((chapter, index) => {
         const Heading = index === 0 ? "h1" : "h2";
         return <section id={chapter.id} key={chapter.id} data-chapter={chapter.image} className="chapter" aria-labelledby={`title-${chapter.id}`}>

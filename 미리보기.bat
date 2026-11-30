@@ -11,32 +11,32 @@ echo    주소: http://127.0.0.1:3095
 echo  ==============================================
 echo.
 
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\stop-preview.ps1" -ForToggle
+set "PREVIEW_STATE=%ERRORLEVEL%"
+if "%PREVIEW_STATE%"=="2" goto :check_node
+timeout /t 2 /nobreak >nul 2>nul
+exit /b %PREVIEW_STATE%
+
+:check_node
 where node >nul 2>nul
 if errorlevel 1 goto :no_node
 
-if exist "node_modules\next\package.json" goto :check_port
+if exist "node_modules\next\package.json" goto :start_server
 echo  처음 실행이라 필요한 패키지를 설치합니다. 몇 분 걸릴 수 있어요...
 call npm.cmd ci
 if errorlevel 1 goto :install_failed
 
-:check_port
-netstat -ano | findstr /R /C:"127.0.0.1:3095 .*LISTENING" >nul
-if errorlevel 1 goto :start_server
-echo  이미 미리보기 서버가 켜져 있어요. 브라우저만 엽니다.
-start "" "http://127.0.0.1:3095"
-timeout /t 3 >nul
-exit /b 0
-
 :start_server
 echo  서버를 켜는 중이에요. 준비되면 브라우저가 자동으로 열립니다.
-echo  이 검은 창을 닫으면 미리보기 서버도 꺼져요.
+echo  미리보기.bat을 다시 실행하면 서버가 꺼져요.
 echo.
-start "" /b powershell -NoProfile -WindowStyle Hidden -Command "for($i=0;$i -lt 120;$i++){ try { $c=New-Object Net.Sockets.TcpClient('127.0.0.1',3095); $c.Close(); Start-Sleep 2; Start-Process 'http://127.0.0.1:3095'; break } catch { Start-Sleep 1 } }"
+if not defined LIVEBOOST_PREVIEW_NO_BROWSER start "" /b powershell -NoProfile -WindowStyle Hidden -Command "for($i=0;$i -lt 120;$i++){ try { $c=New-Object Net.Sockets.TcpClient('127.0.0.1',3095); $c.Close(); Start-Process 'http://127.0.0.1:3095'; break } catch { Start-Sleep 1 } }"
 call npm.cmd run dev
+set "PREVIEW_STATE=%ERRORLEVEL%"
 echo.
 echo  미리보기 서버가 종료되었어요.
-pause
-exit /b 0
+timeout /t 2 /nobreak >nul 2>nul
+exit /b %PREVIEW_STATE%
 
 :no_node
 echo  [오류] Node.js가 설치되어 있지 않아요.

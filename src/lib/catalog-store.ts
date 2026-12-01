@@ -21,7 +21,7 @@ export function catalogSettings(view: "public" | "agency" | "admin" = "public", 
     const maxQuantity = Math.min(configuredMax, media?.maxQuantity ?? configuredMax);
     return {
       id: item.id, price: custom[item.id] ?? (override ? override.price as number | null : item.price),
-      enabled: override?.enabled !== 0 && minQuantity <= maxQuantity, minQuantity, maxQuantity,
+      enabled: (override ? override.enabled !== 0 : !("consultation" in item && item.consultation)) && minQuantity <= maxQuantity, minQuantity, maxQuantity,
       ...(view !== "public" ? { agencyPrice: override?.agencyPrice as number | null ?? null } : {}),
       ...(view === "admin" ? { media, configuredMin, configuredMax } : {}),
     };

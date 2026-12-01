@@ -41,6 +41,7 @@ const categories = [
   { name: "방송 유입", detail: "라이브가 시작되는 시간에 맞춰 방송이나 쇼핑 페이지 방문을 유도해요." },
   { name: "콘텐츠", detail: "쇼츠, 퀴즈, 실제 구매 후기처럼 상품을 이해하는 데 도움이 되는 소재를 활용해요." },
   { name: "구매 전환", detail: "방송 전용 혜택을 알리고 상품 구매나 재방문을 유도해요." },
+  { name: "인지도·노출", detail: "희망 광고 지면과 시간대를 검토해 브랜드와 상품을 소개해요." },
 ];
 
 function MonthlyPlans({ plans }: { plans: Plan[] }) {
@@ -56,8 +57,10 @@ function MonthlyPlans({ plans }: { plans: Plan[] }) {
 }
 
 export function ProductGuide({ page }: { page: ProductPage }) {
-  const catalog = currentCatalog(catalogSettings());
-  const { offers, packages, plans } = catalog;
+  const settings = catalogSettings();
+  const catalog = currentCatalog(settings);
+  const { packages, plans } = catalog;
+  const offers = currentCatalog(settings, true).offers.filter((offer) => offer.enabled || offer.consultation);
   const { name, title, description, image } = productPages[page];
   const path = page === "all" ? "/products" : `/products/${page}`;
   return <GuidePage path={path} title={title} description={description} label={`라이브커머스 광고 · ${name}`} image={image}>
@@ -66,7 +69,7 @@ export function ProductGuide({ page }: { page: ProductPage }) {
     </nav>
     {page === "all" && <>
       <div className="guide-category-layout">{choices.map(({ Icon, color, href, name, group, detail }) => <article className="card guide-choice" key={href}>
-        <span className={`offer-icon ${color}`}><Icon size={23} aria-hidden /></span><h2>{name} {catalog[group].length}종</h2><p>{detail}</p>
+        <span className={`offer-icon ${color}`}><Icon size={23} aria-hidden /></span><h2>{name} {group === "offers" ? offers.length : catalog[group].length}종</h2><p>{detail}</p>
         <Link className="button soft" href={href}>{name} 보기</Link>
       </article>)}</div>
       <section className="card guide-footer-cta"><div><h2>광고 예산을 정하고 있나요?</h2><p>다음 방송의 객단가와 전환율을 입력해 예상 손익을 확인하세요.</p></div><Link className="button primary" href="/calculator">성과 계산하기</Link></section>
@@ -75,7 +78,7 @@ export function ProductGuide({ page }: { page: ProductPage }) {
       const matching = offers.filter((offer) => offer.category === name);
       return matching.length > 0 && <section className="guide-section" key={name}>
         <header><h2>{name}</h2><p>{detail}</p></header>
-        <div className="guide-product-list">{matching.map((offer) => <OfferCard offer={offer} heading="h3" key={offer.id} />)}</div>
+        <div className="guide-product-list">{matching.map((offer) => <OfferCard offer={offer} heading="h3" detail key={offer.id} />)}</div>
       </section>;
     })}
     {page === "packages" && packages.length > 0 && <section className="guide-section"><header><h2>라이브 방송 패키지 {packages.length}종</h2><p>첫 광고, 정기 방송, 구매 전환, 대형 행사에 맞춰 구성을 비교하세요.</p></header>

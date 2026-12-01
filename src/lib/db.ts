@@ -158,6 +158,45 @@ const migrations: string[] = [
     PRIMARY KEY(sellerId,offerId)
   );
   `,
+  // 7: 광고 양식 이력, 작성 중 신청서, 소재와 공급사별 집행 기록
+  `
+  CREATE TABLE ad_offer_rules (
+    offerId TEXT NOT NULL, version INTEGER NOT NULL, form TEXT NOT NULL,
+    operations TEXT NOT NULL, updatedAt TEXT NOT NULL, PRIMARY KEY(offerId,version)
+  );
+  CREATE TABLE ad_drafts (
+    authorId TEXT NOT NULL REFERENCES sellers(id), offerId TEXT NOT NULL,
+    content TEXT NOT NULL, updatedAt TEXT NOT NULL, PRIMARY KEY(authorId,offerId)
+  );
+  CREATE TABLE ad_assets (
+    id TEXT PRIMARY KEY, authorId TEXT NOT NULL REFERENCES sellers(id),
+    name TEXT NOT NULL, mime TEXT NOT NULL, length INTEGER NOT NULL, content BLOB NOT NULL, createdAt TEXT NOT NULL
+  );
+  CREATE INDEX ad_assets_owner ON ad_assets(authorId,createdAt);
+  CREATE TABLE agency_ad_budgets (
+    agencyId TEXT NOT NULL REFERENCES sellers(id), sellerId TEXT NOT NULL REFERENCES sellers(id),
+    monthlyLimit INTEGER NOT NULL CHECK(monthlyLimit >= 0), updatedAt TEXT NOT NULL, PRIMARY KEY(agencyId,sellerId)
+  );
+  CREATE TABLE ad_applications (
+    campaignId TEXT PRIMARY KEY REFERENCES campaigns(id), form TEXT NOT NULL, answers TEXT NOT NULL,
+    assetId TEXT REFERENCES ad_assets(id), settlementMode TEXT NOT NULL, minimum INTEGER NOT NULL, settledBilled INTEGER,
+    actualCost INTEGER, settledAt TEXT
+  );
+  CREATE INDEX ad_applications_asset ON ad_applications(assetId);
+  CREATE TABLE ad_deliveries (
+    id TEXT PRIMARY KEY, campaignId TEXT NOT NULL REFERENCES campaigns(id), offerId TEXT NOT NULL,
+    mode TEXT NOT NULL, provider TEXT NOT NULL, mapping TEXT NOT NULL, status TEXT NOT NULL,
+    reference TEXT, externalStatus TEXT, metrics TEXT NOT NULL DEFAULT '{}', series TEXT NOT NULL DEFAULT '[]',
+    actualCost INTEGER, reportedCost REAL, updatedAt TEXT NOT NULL, syncedAt TEXT,
+    UNIQUE(campaignId,offerId)
+  );
+  CREATE INDEX ad_deliveries_campaign ON ad_deliveries(campaignId);
+  CREATE TABLE ad_delivery_events (
+    deliveryId TEXT NOT NULL REFERENCES ad_deliveries(id), requestKey TEXT NOT NULL,
+    status TEXT NOT NULL, detail TEXT NOT NULL, createdAt TEXT NOT NULL, publicNote TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY(deliveryId,requestKey)
+  );
+  `,
 ];
 
 export function db() {

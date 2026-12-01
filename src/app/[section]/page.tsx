@@ -19,15 +19,17 @@ export default async function SectionPage({
   if (section === "operations") redirect("/admin/campaigns");
   if (section === "signup" || section === "login" || section === "agency-signup") {
     const next = one(query.next);
-    const safe = next && (/^\/(dashboard|wallet|membership|schedule|profile|channels|apply(?:\?offer=[a-z-]+)?)$/.test(next) ||
+    const safe = next && (/^\/(dashboard|wallet|membership|schedule|profile|channels|apply(?:(?:\?offer=|\/)[a-z-]+)?)$/.test(next) ||
+      /^\/agency\/apply\?offer=[a-z-]+$/.test(next) ||
       next === "/admin" || next === "/agency" || adminTabs.some((tab) => next === `/admin/${tab}`) || agencyTabs.some((tab) => next === `/agency/${tab}`));
     return <AccountForm signup={section !== "login"} agencySignup={section === "agency-signup"} next={safe ? next : ""} testTools={testToolsEnabled()} />;
   }
   if (!sections.includes(section as Section)) notFound();
   if (["wallet", "apply", "dashboard", "profile", "schedule"].includes(section) && sessionAccount((await cookies()).get(cookieName)?.value)?.role === "agency") {
     const paths = { wallet: "/agency/wallet", apply: "/agency/apply", dashboard: "/agency", profile: "/agency/profile", schedule: "/agency/campaigns" } as const;
-    const amount = section === "wallet" ? one(query.amount) : undefined;
-    redirect(paths[section as keyof typeof paths] + (amount ? `?amount=${encodeURIComponent(amount)}` : ""));
+    const key = section === "wallet" ? "amount" : section === "apply" ? "offer" : "campaign";
+    const value = ["wallet", "apply", "schedule"].includes(section) ? one(query[key]) : undefined;
+    redirect(paths[section as keyof typeof paths] + (value ? `?${key}=${encodeURIComponent(value)}` : ""));
   }
-  return <SellerCenter section={section as Section} initialOffer={one(query.offer)} initialChannel={one(query.channel)} amount={one(query.amount)} filter={one(query.filter)} />;
+  return <SellerCenter section={section as Section} initialOffer={one(query.offer)} initialChannel={one(query.channel)} amount={one(query.amount)} filter={one(query.filter)} campaignId={one(query.campaign)} />;
 }

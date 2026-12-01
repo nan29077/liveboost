@@ -17,6 +17,7 @@ const sellerPassword = randomUUID();
 const newPassword = randomUUID();
 const sellerEmail = "seller-verification@example.test";
 const workspace = "/api/workspace";
+const ads = "/api/ads";
 const service = "/api/service";
 const mock = "/api/mock-pg";
 const webhook = "/api/payments/webhook";
@@ -55,6 +56,7 @@ async function startApp(dataDir, testTools) {
       ...process.env, LIVEBOOST_DATA_DIR: dataDir, LIVEBOOST_TEST_TOOLS: String(testTools),
       LIVEBOOST_ADMIN_EMAIL: adminEmail, LIVEBOOST_ADMIN_PASSWORD_HASH: adminPasswordHash, MOCK_PG_WEBHOOK_SECRET: webhookSecret, PAYMENT_PROVIDER: "mock",
       LIVEBOOST_SITE_URL: "https://liveboost-verification.example.test",
+      LIVEBOOST_BUZZVIL_REPORTS: "false",
     },
     windowsHide: true, stdio: ["ignore", "pipe", "pipe"],
   });
@@ -94,13 +96,17 @@ function client(base) {
     if (session) cookie = session.split(";")[0];
     return data;
   }
-  return { request, workspace: (input, expected) => request(workspace, input, expected), service: (input, expected) => request(service, input, expected) };
+  function media(pathname, init = {}) {
+    return fetch(base + pathname, { ...init, headers: { ...(cookie ? { cookie } : {}), ...init.headers } });
+  }
+  return { request, media, workspace: (input, expected) => request(workspace, input, expected), service: (input, expected) => request(service, input, expected) };
 }
 
 const at = (days = 1) => new Date(Date.now() + days * 86400000 + 9 * 3600000).toISOString().slice(0, 16);
 const draft = () => ({
   action: "createCampaign", requestKey: randomUUID(), title: "방송 검증", platform: "그립 (Grip)",
   channelUrl: "https://example.test/live", creativeUrl: "https://example.test/creative", startsAt: at(), notes: "검증용 소재",
+  application: { version: 1, answers: { product: "검증 상품", question: "상품 이름은?", answer: "검증 상품" } },
 });
 const auth = (email, password) => ({ action: "signIn", email, password });
 
@@ -344,10 +350,15 @@ async function verifyAgency(app) {
   await foreignAgency.workspace(agencyDraft, 404);
   await agency.workspace(agencyDraft, 409);
   const prepaid = await charge(agency, "card", 10000);
+  await foreignAgency.workspace({ action: "saveAgencyAdBudget", sellerId: seller.id, limit: 1000 }, 404);
+  await agency.workspace({ action: "saveAgencyAdBudget", sellerId: seller.id, limit: 299 });
+  await agency.workspace(agencyDraft, 409);
+  await agency.workspace({ action: "saveAgencyAdBudget", sellerId: seller.id, limit: 1000 });
   assert.equal(prepaid.payment.status, "paid");
   await agency.workspace({ ...agencyDraft, quantity: 1 }, 400);
   await agency.workspace({ ...agencyDraft, quantity: 7 }, 400);
   const applied = await agency.workspace(agencyDraft);
+  assert.equal(applied.agency.sellers.find(({ id }) => id === seller.id).monthAllocated, 300);
   const item = applied.campaigns.find(({ title }) => title === agencyDraft.title);
   assert.equal(applied.wallet.held, 300);
   assert.equal(item.price, 500);
@@ -392,6 +403,119 @@ async function verifyAgency(app) {
   console.log("랜덤 프로필과 초대 고정, 선택 코드·직접 등록, 매체 수량·셀러 개별가, 에이전시 선충전·집행·취소·회원 이력 검증 통과");
 }
 
+async function verifyAdOperations(app) {
+  const seller = client(app.base);
+  const other = client(app.base);
+  const admin = client(app.base);
+  const guest = client(app.base);
+  await admin.workspace(auth(adminEmail, adminPassword));
+  await guest.request(`${ads}?offer=start`, undefined, 401);
+  assert.match(await guest.request("/products/ads/live-quick"), /집행 상담하기/);
+  assert.match(await guest.request("/apply/shorts"), /라이브부스트/);
+  for (const [account, email] of [[seller, "ad-wizard@example.test"], [other, "ad-foreign@example.test"]]) {
+    await account.workspace({ action: "signUp", name: email, email, password: randomUUID(), platforms: ["그립 (Grip)"] }, 201);
+  }
+  await charge(seller, "card", 100000);
+  const before = (await seller.workspace()).wallet;
+  const current = await admin.request(`${ads}?offer=start`);
+  const next = await admin.request(ads, { action: "saveRule", offer: "start", version: current.form.version, form: current.form,
+    operations: { ...current.operations, code: "admin-only-code" },
+  });
+  assert.equal(next.form.version, current.form.version + 1);
+  await admin.request(ads, { action: "saveRule", offer: "start", version: current.form.version, form: current.form, operations: current.operations }, 409);
+  const assetUpload = await seller.media(`${ads}?filename=creative.png`, {
+    method: "POST", headers: { "Content-Type": "application/octet-stream" },
+    body: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMB/6Xja9kAAAAASUVORK5CYII=", "base64"),
+  });
+  assert.equal(assetUpload.status, 201);
+  const { asset } = await assetUpload.json();
+  const part = await seller.media(`${ads}?asset=${asset.id}`, { headers: { Range: "bytes=0-7" } });
+  assert.equal(part.status, 206);
+  assert.equal((await part.arrayBuffer()).byteLength, 8);
+  assert.equal((await other.media(`${ads}?asset=${asset.id}`)).status, 404);
+  const application = { version: next.form.version, answers: { product: "패키지 판매 상품", alert: "방송 시작 전 알림 신청" }, assetId: asset.id };
+  const request = { ...draft(), title: "부분 집행 패키지 검증", offerId: "start", expectedPrice: 39000, expectedTotal: 39000, application };
+  await seller.request(ads, { action: "saveDraft", offer: "start", draft: { ...application, step: 2, values: { title: request.title }, requestKey: request.requestKey } });
+  assert.deepEqual((await seller.workspace()).wallet, before);
+  const draftState = await seller.request(`${ads}?offer=start`);
+  assert.equal(draftState.draft.answers.alert, application.answers.alert);
+  assert.equal(draftState.operations, undefined);
+  await seller.workspace({ ...request, application: { ...application, version: 1 } }, 409);
+  await seller.workspace({ ...request, application: { ...application, answers: { product: "누락 예시" } } }, 400);
+  const placed = await seller.workspace(request);
+  const id = placed.result.campaignId;
+  assert.equal(placed.wallet.held, 39000);
+  const repeated = await seller.workspace(request);
+  assert.equal(repeated.result.campaignId, id);
+  assert.equal(repeated.wallet.held, 39000);
+  assert.equal((await seller.request(`${ads}?offer=start`)).draft, null);
+  await other.request(`${ads}?campaign=${id}`, undefined, 404);
+  const adminView = (await admin.request(`${ads}?campaign=${id}`)).campaign;
+  assert.deepEqual(adminView.deliveries.map(({ name }) => name), ["라이브 부스터", "라이브 알리미"]);
+  const [live, alert] = adminView.deliveries;
+  const review = (status, revision, message) => admin.request(ads, { action: "updateDelivery", campaign: id,
+    delivery: live.id, revision, key: randomUUID(), status, message });
+  const reviewing = await review("reviewing", live.updatedAt);
+  const correction = await review("needs_changes", reviewing.campaign.deliveries[0].updatedAt, "판매 상품명을 정확히 입력해 주세요.");
+  assert.equal(correction.campaign.deliveries[0].history[0].message, "판매 상품명을 정확히 입력해 주세요.");
+  const revisable = (await seller.request(`${ads}?campaign=${id}`)).campaign.revision;
+  const revised = await seller.request(ads, { action: "revise", campaign: id, revision: revisable.key,
+    answers: { ...application.answers, product: "검수 수정 후 상품명" }, assetId: asset.id });
+  assert.equal(revised.campaign.deliveries[0].status, "reviewing");
+  assert.equal((await seller.workspace()).wallet.held, 39000);
+  const decision = { action: "updateDelivery", campaign: id, delivery: alert.id, revision: alert.updatedAt, key: randomUUID(), status: "rejected", actualCost: 0 };
+  await admin.request(ads, decision);
+  await admin.request(ads, decision);
+  await seller.request(ads, { ...decision, offer: "start" }, 403);
+  for (const status of ["approved", "scheduled", "live", "completed"]) await admin.workspace({ action: "changeStatus", id, status });
+  assert.equal((await seller.workspace()).wallet.held, 39000);
+  const after = (await admin.request(`${ads}?campaign=${id}`)).campaign;
+  const aired = after.deliveries.find((delivery) => delivery.id === live.id);
+  await admin.request(ads, { action: "updateDelivery", campaign: id, delivery: aired.id, revision: aired.updatedAt, key: randomUUID(),
+    status: "completed", actualCost: 4000, metrics: { clicks: 55, impressions: 1000, liveViewers: null }, note: "관리자 전용 점검" });
+  const settlement = { action: "settle", campaign: id, charge: 13000 };
+  await admin.request(ads, settlement);
+  await admin.request(ads, settlement);
+  await admin.request(ads, { ...settlement, charge: 14000 }, 409);
+  const paid = await seller.workspace();
+  assert.equal(paid.wallet.balance, before.balance - 13000);
+  assert.equal(paid.wallet.held, 0);
+  assert.equal(paid.ledger.filter(({ refId, type }) => refId === id && type === "capture").length, 1);
+  const publicResult = (await seller.request(`${ads}?campaign=${id}`)).campaign;
+  assert.equal(publicResult.settledBilled, 13000);
+  assert.equal(publicResult.deliveries[0].metrics.clicks, 55);
+  assert.equal(publicResult.deliveries[0].metrics.liveViewers, undefined);
+  assert.equal(publicResult.deliveries[0].internal, undefined);
+  assert.equal(publicResult.admin, undefined);
+  assert.doesNotMatch(JSON.stringify(publicResult), /관리자 전용 점검|admin-only-code|mock-/);
+  const brand = await admin.request(`${ads}?offer=brand`);
+  const liveRule = await admin.request(ads, { action: "saveRule", offer: "brand", version: brand.form.version, form: brand.form,
+    operations: { ...brand.operations, mode: "live", code: "internal-brand-code", statusMap: { SCREENING: "reviewing" } },
+  });
+  await admin.workspace({ action: "saveCatalog", id: "brand", price: 2000, enabled: true });
+  const brandDraft = await seller.workspace({ ...draft(), offerId: "brand", expectedPrice: 2000, application: {
+    version: liveRule.form.version, answers: { brand: "테스트 브랜드", objective: "노출 확인" },
+  } });
+  const brandId = brandDraft.result.campaignId;
+  const { deliveries: [brandDelivery] } = (await admin.request(`${ads}?campaign=${brandId}`)).campaign;
+  const linked = await admin.request(ads, { action: "updateDelivery", campaign: brandId, delivery: brandDelivery.id, key: randomUUID(),
+    revision: brandDelivery.updatedAt, status: "queued", externalStatus: "SCREENING", reference: "987654:123456",
+  });
+  assert.equal(linked.campaign.deliveries[0].status, "reviewing");
+  await admin.request(ads, { action: "syncDelivery", campaign: brandId, delivery: brandDelivery.id, key: randomUUID() }, 502);
+  const failed = (await admin.request(`${ads}?campaign=${brandId}`)).campaign.deliveries[0];
+  assert.match(failed.history[0].detail, /configuration/);
+  assert.equal(failed.syncedAt, null);
+  await seller.workspace({ action: "changeStatus", id: brandId, status: "cancelled" }, 409);
+  await admin.request(ads, { action: "updateDelivery", campaign: brandId, delivery: brandDelivery.id, key: randomUUID(),
+    revision: failed.updatedAt, status: "cancelled", externalStatus: "", reference: "987654:123456",
+  });
+  await admin.workspace({ action: "changeStatus", id: brandId, status: "rejected", memo: "외부 취소 확인" });
+  assert.equal((await seller.workspace()).wallet.held, 0);
+  assert.doesNotMatch(JSON.stringify((await seller.request(`${ads}?campaign=${brandId}`)).campaign), /987654|internal-brand-code|SCREENING|configuration/);
+  console.log("상품 상세와 버전별 양식, 임시 저장·소재 접근 제한, 패키지 부분 집행·단일 정산 검증 통과");
+}
+
 const qaRoot = resolve(".data");
 await mkdir(qaRoot, { recursive: true });
 const dataDir = await mkdtemp(join(await realpath(qaRoot), "workspace-verify-"));
@@ -400,6 +524,7 @@ try {
   app = await startApp(dataDir, true);
   await verify(app, dataDir);
   await verifyAgency(app);
+  await verifyAdOperations(app);
   await app.stop();
   app = await startApp(dataDir, false);
   const configured = client(app.base);

@@ -122,7 +122,7 @@ export type AgencySummary = {
   sellers: number; balance: number; held: number; charged: number; spent: number; campaigns: number;
   activeCampaigns: number; grossCommission: number; suspendedAt: string | null; demo: boolean;
 };
-export type AgencySeller = { id: string; name: string; email: string; platforms: string[]; otherPlatform: string; avatar: number; suspendedAt: string | null; prices: Record<string, number> };
+export type AgencySeller = { id: string; name: string; email: string; platforms: string[]; otherPlatform: string; avatar: number; suspendedAt: string | null; prices: Record<string, number>; monthlyAdBudget: number | null; monthAllocated: number };
 export type AccountActivity = { campaigns: Campaign[]; wallet: Wallet; payments: Payment[]; ledger: LedgerEntry[] };
 
 export type AdminData = {

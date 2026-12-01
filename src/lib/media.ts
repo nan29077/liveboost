@@ -13,12 +13,13 @@ export const localMedia: MediaAdapter = {
 };
 
 // 공급사 계약별 필드는 운영 연동 서비스에서 원 단가와 판매 단위로 정규화한다.
-export async function fetchMediaTerms(provider: "buzzvil" | "adpopcorn", offerId: string): Promise<MediaTerms> {
+export async function fetchMediaTerms(provider: "buzzvil" | "adpopcorn", offerId: string, productCode?: string): Promise<MediaTerms> {
   const endpoint = provider === "buzzvil" ? process.env.LIVEBOOST_BUZZVIL_TERMS_URL : process.env.LIVEBOOST_ADPOPCORN_TERMS_URL;
   const token = provider === "buzzvil" ? process.env.LIVEBOOST_BUZZVIL_TERMS_TOKEN : process.env.LIVEBOOST_ADPOPCORN_TERMS_TOKEN;
   const url = new URL(endpoint ?? "");
   if (url.protocol !== "https:") throw new Error("HTTPS media terms endpoint required");
   url.searchParams.set("offerId", offerId);
+  if (productCode) url.searchParams.set("productCode", productCode);
   const response = await fetch(url, {
     cache: "no-store", signal: AbortSignal.timeout(5000), redirect: "error",
     headers: { Accept: "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },

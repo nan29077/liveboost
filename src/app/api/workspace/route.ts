@@ -24,9 +24,10 @@ export async function POST(request: NextRequest) {
   if (!request.headers.get("content-type")?.startsWith("application/json")) return json({ error: "요청 형식을 확인해 주세요." }, 415);
   try {
     const body = await request.text();
-    if (body.length > 12000) return json({ error: "입력이 너무 길어요." }, 413);
+    if (body.length > 60000) return json({ error: "입력이 너무 길어요." }, 413);
     const input = JSON.parse(body);
     if (!input || typeof input !== "object" || Array.isArray(input)) return json({ error: "잘못된 요청이에요." }, 400);
+    if (input.action !== "createCampaign" && body.length > 12000) return json({ error: "입력이 너무 길어요." }, 413);
     const token = request.cookies.get(cookieName)?.value;
     const local = localRequest(request);
     if (input.action === "signIn" || input.action === "signUp" || input.action === "signUpAgency" || input.action === "demo") {

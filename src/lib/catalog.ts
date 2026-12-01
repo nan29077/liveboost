@@ -11,6 +11,7 @@ export type Offer = {
   color: string;
   icon: string;
   includes?: string[];
+  consultation?: boolean;
 };
 
 export const offers: Offer[] = [
@@ -22,6 +23,14 @@ export const offers: Offer[] = [
   { id: "sales", name: "세일즈 부스터", label: "SALES BOOST", description: "쇼핑 페이지에서 취소·반품을 제외한 구매 전환 성과를 확인해요.", outcome: "구매 확정 기반 성과 측정", category: "구매 전환", price: null, priceKind: "performance", color: "blue", icon: "cart" },
   { id: "return", name: "리턴 부스터", label: "RETURN BOOST", description: "기존 방문자나 구매자에게 다음 방송과 상품 혜택을 다시 알려요.", outcome: "재방문 및 재구매 유도", category: "구매 전환", price: 49000, priceKind: "from", color: "violet", icon: "repeat" },
   { id: "review", name: "리뷰 부스터", label: "REVIEW BOOST", description: "실제 구매 후기를 활용해 처음 보는 고객에게 상품을 소개해요.", outcome: "상품 신뢰도 향상", category: "콘텐츠", price: 49000, priceKind: "from", color: "amber", icon: "star" },
+  { id: "live-quick", name: "라이브 퀵", label: "LIVE QUICK", description: "한 회차의 짧은 방송 홍보를 준비해요.", outcome: "소규모 유입 테스트", category: "방송 유입", price: null, color: "sky", icon: "radio", consultation: true },
+  { id: "shopping", name: "쇼핑 부스터", label: "SHOPPING BOOST", description: "상품 카드를 눌렀을 때 판매 페이지로 연결해요.", outcome: "상품 페이지 유입", category: "구매 전환", price: null, color: "blue", icon: "cart", consultation: true },
+  { id: "brand", name: "브랜드 부스터", label: "BRAND BOOST", description: "상품과 브랜드가 관심 고객의 화면에 노출되도록 준비해요.", outcome: "브랜드 인지도", category: "인지도·노출", price: null, color: "sky", icon: "layers", consultation: true },
+  { id: "premium", name: "프리미엄 부스터", label: "PREMIUM BOOST", description: "행사 일정과 원하는 노출 지면을 지정해 프리미엄 노출을 협의해요.", outcome: "집중 노출", category: "인지도·노출", price: null, color: "violet", icon: "star", consultation: true },
+  { id: "time", name: "타임 부스터", label: "TIME BOOST", description: "특가 시작이나 신제품 공개 시각에 맞춰 노출 시간대를 협의해요.", outcome: "시간대 집중 노출", category: "인지도·노출", price: null, color: "amber", icon: "bell", consultation: true },
+  { id: "quiz-lite", name: "퀴즈 부스터 라이트", label: "QUIZ BOOST LITE", description: "한 문항으로 상품의 핵심 혜택을 알리는 참여형 광고예요.", outcome: "간단한 상품 퀴즈", category: "콘텐츠", price: null, color: "amber", icon: "sparkles", consultation: true },
+  { id: "mission", name: "미션 부스터", label: "MISSION BOOST", description: "가입이나 여러 단계의 행동을 완료하는 조건을 정해요.", outcome: "검증 가능한 행동 전환", category: "구매 전환", price: null, color: "green", icon: "ticket", consultation: true },
+  { id: "app", name: "앱 부스터", label: "APP BOOST", description: "앱 설치나 설치 후 첫 실행 등 원하는 행동을 측정해요.", outcome: "앱 설치·이용 전환", category: "구매 전환", price: null, color: "blue", icon: "cart", consultation: true },
 ];
 
 export const packages: Offer[] = [
@@ -47,10 +56,10 @@ export type Plan = typeof plans[number];
 
 export function currentCatalog(settings: CatalogSetting[], includePaused = false) {
   const byId = new Map(settings.map((setting) => [setting.id, setting]));
-  function apply<T extends { id: string; price: number | null }>(items: T[]) {
+  function apply<T extends { id: string; price: number | null; consultation?: boolean }>(items: T[]) {
     return items.flatMap((item) => {
       const setting = byId.get(item.id);
-      const enabled = setting?.enabled ?? true;
+      const enabled = setting?.enabled ?? !item.consultation;
       return enabled || includePaused ? [{
         ...item, enabled, price: (setting ? setting.price : item.price) as T["price"],
         minQuantity: setting?.minQuantity ?? 1, maxQuantity: setting?.maxQuantity ?? 1, agencyPrice: setting?.agencyPrice ?? null,

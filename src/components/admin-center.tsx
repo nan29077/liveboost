@@ -18,6 +18,8 @@ import { AdminMember, Agencies, MemberTabs } from "./admin-members";
 import { Avatar } from "./avatar";
 import { InquiryAdmin, WebsiteSettings } from "./admin-service";
 import { CampaignHistory } from "./campaign-details";
+import { AdCampaignOperations } from "./ad-campaign-operations";
+import { AdRuleSettings } from "./ad-rule-settings";
 import { Bars, dateTime, Empty, fullDate, Heading, krw, Notices, shortWon, Stat, type Update, useWorkspace } from "./ui";
 
 function adminNav(data: AdminData | null): NavGroup[] {
@@ -109,11 +111,11 @@ function Overview({ data }: { data: AdminData }) {
 const steps: Partial<Record<Status, [Status, string][]>> = {
   requested: [["approved", "승인"], ["rejected", "반려"]],
   approved: [["scheduled", "매체 예약"], ["cancelled", "취소"]],
-  scheduled: [["live", "집행 시작 (광고비 차감)"], ["cancelled", "취소"]],
+  scheduled: [["live", "집행 시작"], ["cancelled", "취소"]],
   live: [["completed", "집행 완료"]],
 };
 
-function AdminCampaign({ campaign, busy, update }: { campaign: Campaign; busy: boolean; update: Update }) {
+function AdminCampaign({ campaign, busy, update, reload }: { campaign: Campaign; busy: boolean; update: Update; reload: () => void }) {
   const [pending, setPending] = useState<[Status, string] | null>(null);
   const [metric, setMetric] = useState(false);
   const metrics = [["clicks", "광고 클릭"], ["visits", "상품 방문"], ["orders", "구매 건수"], ["revenue", "구매 매출"]] as const;
@@ -153,6 +155,7 @@ function AdminCampaign({ campaign, busy, update }: { campaign: Campaign; busy: b
       <dl className="metrics">{metrics.map(([field, label]) => <div key={field}><dt>{label}</dt><dd>{campaign[field] === null ? "미등록" : field === "revenue" ? won(campaign[field]!) : number(campaign[field]!)}</dd></div>)}</dl>
       <CampaignHistory campaign={campaign} admin />
     </div></details>
+    <AdCampaignOperations key={campaign.history[0]?.id} campaignId={campaign.id} chargedAmount={campaign.chargedAmount} admin onSettled={reload} />
     <div className="button-row">
       {(steps[campaign.status] ?? []).map(([status, label]) => {
         const blocked = status === "scheduled" && (campaign.billing === "unpaid" || campaign.startsAt <= new Date().toISOString());
@@ -164,7 +167,7 @@ function AdminCampaign({ campaign, busy, update }: { campaign: Campaign; busy: b
     </div>
     {pending && <form className="summary-box stack" onSubmit={submit}>
       <strong>{pending[1]}할까요?</strong>
-      {pending[0] === "live" && campaign.billing === "held" && <span>{campaign.payerId ? "에이전시" : "셀러"} 예치금 {krw(campaign.chargedAmount)}이 광고비로 확정 차감돼요.</span>}
+      {pending[0] === "live" && campaign.billing === "held" && <span>고정가는 시작 시 차감하고, 집행분 정산은 종료 후 내역을 확정해요.</span>}
       {needsMemo && campaign.billing === "held" && <span>예치금 {krw(campaign.chargedAmount)}이 {campaign.payerId ? "에이전시" : "셀러"} 충전금으로 반환돼요.</span>}
       {needsPrice && <label>견적 광고비 (원)<input name="price" type="number" min={1000} max={100000000} step={1} required placeholder="예: 300000" /></label>}
       <label>{needsMemo ? "사유 (셀러에게 표시)" : "관리자 메모 (선택)"}<input name="memo" maxLength={300} required={needsMemo} /></label>
@@ -177,7 +180,7 @@ function AdminCampaign({ campaign, busy, update }: { campaign: Campaign; busy: b
   </article>;
 }
 
-function Campaigns({ data, busy, update, initialFilter, sellerId }: { data: AdminData; busy: boolean; update: Update; initialFilter?: string; sellerId?: string }) {
+function Campaigns({ data, busy, update, initialFilter, sellerId, reload }: { data: AdminData; busy: boolean; update: Update; initialFilter?: string; sellerId?: string; reload: () => void }) {
   type Filter = Status | "all" | "overdue";
   const seller = data.sellers.find(({ id }) => id === sellerId);
   const [tab, setTab] = useState<Filter>(seller ? "all" : initialFilter === "overdue" ? "overdue" : "requested");
@@ -193,14 +196,14 @@ function Campaigns({ data, busy, update, initialFilter, sellerId }: { data: Admi
     matches(query.trim(), item.title, item.sellerName, item.offerName, item.platform));
   const tabs: [Filter, string][] = [["requested", "검수 대기"], ["overdue", "방송 시각 경과"], ["approved", "승인"], ["scheduled", "예약 완료"], ["live", "집행 중"], ["completed", "완료"], ["rejected", "반려"], ["cancelled", "취소"], ["all", "전체"]];
   return <>
-    <Heading title="광고 검수 · 집행" description={seller ? `${seller.name} 셀러의 광고를 보고 있어요.` : "승인 → 매체 예약 → 집행 시작(광고비 차감) → 완료 순서로 진행해요."}>
+    <Heading title="광고 검수 · 집행" description={seller ? `${seller.name} 셀러의 광고를 보고 있어요.` : "신청 검수, 집행 항목별 결과, 최종 정산을 관리해요."}>
       {seller && <Link className="button soft" href="/admin/campaigns">전체 셀러 보기</Link>}
     </Heading>
     <div className="toolbar">
       <div className="filters scroll-x">{tabs.map(([id, label]) => <button key={id} aria-pressed={tab === id} onClick={() => setTab(id)}>{label}{id !== "all" && counts[id] ? ` ${counts[id]}` : ""}</button>)}</div>
       <SearchBox value={query} onChange={setQuery} placeholder="방송명·셀러·상품 검색" />
     </div>
-    <div className="stack">{visible.length ? visible.map((campaign) => <AdminCampaign key={campaign.id} campaign={campaign} busy={busy} update={update} />)
+    <div className="stack">{visible.length ? visible.map((campaign) => <AdminCampaign key={campaign.id} campaign={campaign} busy={busy} update={update} reload={reload} />)
       : <Empty icon={ClipboardCheck} title="해당하는 광고가 없어요" />}</div>
   </>;
 }
@@ -408,6 +411,7 @@ type ProductRow = CatalogSetting & { name: string; displayPrice: string; target:
 
 function ProductSettings({ item, busy, update }: { item: ProductRow; busy: boolean; update: Update }) {
   const [editing, setEditing] = useState(false);
+  const [rules, setRules] = useState(false);
   const [provider, setProvider] = useState(item.media?.provider ?? "");
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -437,7 +441,10 @@ function ProductSettings({ item, busy, update }: { item: ProductRow; busy: boole
         </>}</td>
       <td data-label="수량 · 클릭">{item.target}{!item.isPlan && <small className="block">신청 범위 {item.minQuantity}~{item.maxQuantity}개</small>}</td>
       <td data-label="판매 상태"><span className={`status ${item.enabled ? "approved" : "cancelled"}`}>{item.enabled ? "신청 가능" : "판매 중지"}</span></td>
-      <td data-label="관리"><button className="button soft compact" aria-expanded={editing} onClick={() => setEditing(!editing)}>판매 설정</button></td>
+      <td data-label="관리"><div className="button-row">
+        <button className="button soft compact" aria-expanded={editing} onClick={() => setEditing(!editing)}>판매 설정</button>
+        {!item.isPlan && <button className="button soft compact" aria-expanded={rules} onClick={() => setRules(!rules)}>접수·연동 설정</button>}
+      </div></td>
     </tr>
     {editing && <tr className="expand-row"><td colSpan={5}>
       <form className="stack" onSubmit={save}>
@@ -461,6 +468,7 @@ function ProductSettings({ item, busy, update }: { item: ProductRow; busy: boole
         <div className="button-row"><button className="button primary compact" disabled={busy}>판매 설정 저장</button></div>
       </form>
     </td></tr>}
+    {rules && <tr className="expand-row"><td colSpan={5}><AdRuleSettings offerId={item.id} /></td></tr>}
   </>;
 }
 
@@ -486,12 +494,20 @@ function Products({ settings, busy, update }: { settings: CatalogSetting[]; busy
         <tbody>{items.map((item) => <ProductSettings key={item.id} item={item} busy={busy} update={update} />)}</tbody>
       </table></div>
     </section>)}</div>
+    <details className="card panel"><summary>멤버십 슬롯 광고 접수 설정</summary><SlotAdRules /></details>
   </>;
+}
+
+function SlotAdRules() {
+  const [open, setOpen] = useState(false);
+  return <div className="stack"><button type="button" className="button soft compact" aria-expanded={open} onClick={() => setOpen(!open)}>슬롯 양식 보기</button>
+    {open && <AdRuleSettings offerId="membership" />}
+  </div>;
 }
 
 function Integrations({ data }: { data: AdminData }) {
   return <>
-    <Heading title="PG · 매체 연동" description="결제와 광고 매체는 교체 가능한 어댑터로 연결돼 있어요. 계약 후 어댑터만 추가하면 돼요." />
+    <Heading title="PG · 매체 연동" description="상품별 운영 모드는 상품·가격에서, 광고별 조회와 오류 기록은 광고 검수에서 관리해요." />
     <div className="dash-grid">
       <section className="card panel stack">
         <div className="panel-head"><h2><CreditCard size={19} aria-hidden /> 결제(PG)</h2><span className={`status ${data.gateway.testMode ? "requested" : "live"}`}>{data.gateway.testMode ? "테스트 모드" : "운영"}</span></div>
@@ -509,13 +525,14 @@ function Integrations({ data }: { data: AdminData }) {
         </ol>
       </section>
       <section className="card panel stack">
-        <div className="panel-head"><h2><Radio size={19} aria-hidden /> 광고 매체</h2><span className="status requested">테스트 모드</span></div>
+        <div className="panel-head"><h2><Radio size={19} aria-hidden /> 광고 매체</h2><span className="status requested">상품별 운영</span></div>
         <dl className="receipt">
-          <div><dt>현재 어댑터</dt><dd>{data.media.name}</dd></div>
-          <div><dt>1차 후보</dt><dd>버즈빌</dd></div>
+          <div><dt>집행 모드</dt><dd>MOCK · MANUAL</dd></div>
+          <div><dt>LIVE API</dt><dd>버즈빌 광고그룹 리포트 조회</dd></div>
           <div><dt>후속 후보</dt><dd>애드팝콘</dd></div>
         </dl>
-        <p className="small-note">매체 캠페인 ID·인증정보는 서버에만 저장하고 셀러에게 노출하지 않아요. API 제공 범위가 부족하면 관리자가 성과를 직접 입력하는 반자동 운영으로 시작해요.</p>
+        <p className="small-note">조회 연동은 서버에서 LIVEBOOST_BUZZVIL_REPORTS와 광고주 토큰을 설정한 뒤 사용해요. 캠페인 생성과 변경은 광고센터에서 처리하고 접수 번호 및 검증된 결과를 등록하세요.</p>
+        <Link className="button soft compact" href="/admin/products">상품 접수·연동 설정</Link>
       </section>
       <section className="card panel wide stack">
         <div className="panel-head"><h2><ShieldCheck size={19} aria-hidden /> 운영 공개 전 점검</h2></div>
@@ -535,7 +552,7 @@ function Integrations({ data }: { data: AdminData }) {
 /* ---------------- 관리자 센터 ---------------- */
 
 export function AdminCenter({ tab, filter, sellerId, memberId }: { tab: AdminTab; filter?: string; sellerId?: string; memberId?: string }) {
-  const { workspace, loading, busy, error, notice, update } = useWorkspace();
+  const { workspace, loading, busy, error, notice, update, reload } = useWorkspace();
   const router = useRouter();
   const data = workspace.admin;
   const groups = useMemo(() => adminNav(data), [data]);
@@ -550,7 +567,7 @@ export function AdminCenter({ tab, filter, sellerId, memberId }: { tab: AdminTab
   else if (memberId) content = member ? <AdminMember key={memberId} member={member} busy={busy} update={update} /> : <Empty icon={Users} title="회원을 찾을 수 없어요" />;
   else content = <>
     {tab === "overview" && <Overview data={data} />}
-    {tab === "campaigns" && <Campaigns key={`${filter ?? ""}:${sellerId ?? ""}`} data={data} busy={busy} update={update} initialFilter={filter} sellerId={sellerId} />}
+    {tab === "campaigns" && <Campaigns key={`${filter ?? ""}:${sellerId ?? ""}`} data={data} busy={busy} update={update} reload={reload} initialFilter={filter} sellerId={sellerId} />}
     {tab === "sellers" && <Sellers data={data} busy={busy} update={update} />}
     {tab === "agencies" && <Agencies agencies={data.agencies} />}
     {tab === "payments" && <Payments key={filter} data={data} busy={busy} update={update} initialFilter={filter} />}

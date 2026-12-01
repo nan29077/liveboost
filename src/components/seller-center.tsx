@@ -63,7 +63,13 @@ function Dashboard({ workspace }: { workspace: Workspace }) {
   const upcoming = campaigns.filter(({ startsAt, status }) => startsAt > now && ["requested", "approved", "scheduled", "live"].includes(status))
     .sort((a, b) => a.startsAt.localeCompare(b.startsAt)).slice(0, 4);
   const performance = campaigns.filter(({ clicks, visits, orders, revenue }) => [clicks, visits, orders, revenue].some((value) => value !== null));
-  const totals = performance.reduce((sum, item) => ({ clicks: sum.clicks + (item.clicks ?? 0), orders: sum.orders + (item.orders ?? 0), revenue: sum.revenue + (item.revenue ?? 0) }), { clicks: 0, orders: 0, revenue: 0 });
+  function measuredTotal(key: "clicks" | "orders" | "revenue") {
+    const values = performance.flatMap((item) => item[key] === null ? [] : [item[key]]);
+    return values.length ? values.reduce((sum, value) => sum + value, 0) : null;
+  }
+  const clicks = measuredTotal("clicks");
+  const orders = measuredTotal("orders");
+  const revenue = measuredTotal("revenue");
   const accounted = performance.filter(({ billing, revenue }) => billing === "captured" && revenue !== null);
   const cost = accounted.reduce((sum, campaign) => sum + campaign.chargedAmount, 0);
   const roas = cost ? Math.round(accounted.reduce((sum, campaign) => sum + campaign.revenue!, 0) / cost * 100) : null;
@@ -107,8 +113,8 @@ function Dashboard({ workspace }: { workspace: Workspace }) {
     <div className="stats-grid">
       <Stat icon={Radio} label="진행 중인 광고" value={`${active}건`} hint={`전체 ${campaigns.length}건`} />
       {!affiliated && <Stat icon={Ticket} label="남은 월정액 슬롯" value={membership ? `${membership.remaining}/${membership.slots}개` : "미사용"} hint={membership ? `${membership.name} · ${dateTime(membership.expiresAt)}까지` : "월정액으로 할인된 슬롯 사용"} tone="violet" />}
-      <Stat icon={MousePointerClick} label="누적 광고 클릭" value={`${number(totals.clicks)}회`} hint={`구매 ${number(totals.orders)}건`} tone="sky" />
-      <Stat icon={TrendingUp} label="광고 매출 · ROAS" value={shortWon(totals.revenue) + "원"} hint={roas === null ? "성과 등록 후 계산" : `ROAS ${number(roas)}%`} tone="green" />
+      <Stat icon={MousePointerClick} label="누적 광고 클릭" value={clicks === null ? "미집계" : `${number(clicks)}회`} hint={orders === null ? "구매 미집계" : `집계된 구매 ${number(orders)}건`} tone="sky" />
+      <Stat icon={TrendingUp} label="광고 매출 · ROAS" value={revenue === null ? "미집계" : shortWon(revenue) + "원"} hint={roas === null ? "성과 등록 후 계산" : `ROAS ${number(roas)}%`} tone="green" />
     </div>
 
     <div className="dash-grid">
@@ -297,7 +303,7 @@ function MembershipView({ workspace, update, busy }: { workspace: Workspace; upd
       <div><span>이용 중인 멤버십</span><h2>{membership.name}</h2><p>남은 슬롯 {membership.remaining}개 / {membership.slots}개 · {fullDate(membership.expiresAt)}까지</p></div>
       <Link className="button white" href="/apply/membership">방송에 슬롯 배정</Link>
     </section>}
-    {plans.length ? <div className="cards-grid plan-grid">{plans.map((item) => <article className="card plan-card" id={`plan-${item.id}`} key={item.id}>
+    {plans.length ? <div className="cards-grid plan-grid">{plans.map((item) => <article className="card plan-card" id={`plan-${item.id === "premium-plan" ? "premium" : item.id}`} key={item.id}>
       <span className="offer-icon blue"><Ticket size={22} aria-hidden /></span>
       <h2>{item.name}</h2><p>{item.description}</p><strong>{won(item.price)} <small>/ 30일</small></strong>
       <ul><li>월 {item.slots}개 슬롯 · 슬롯당 {won(Math.round(item.price / item.slots))}</li><li>월 {number(item.slots * clickTargetPerSlot)}회 광고 클릭 목표</li>{item.benefits.map((benefit) => <li key={benefit}>{benefit}</li>)}</ul>

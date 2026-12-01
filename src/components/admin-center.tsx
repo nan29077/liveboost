@@ -155,7 +155,7 @@ function AdminCampaign({ campaign, busy, update, reload }: { campaign: Campaign;
       <dl className="metrics">{metrics.map(([field, label]) => <div key={field}><dt>{label}</dt><dd>{campaign[field] === null ? "미등록" : field === "revenue" ? won(campaign[field]!) : number(campaign[field]!)}</dd></div>)}</dl>
       <CampaignHistory campaign={campaign} admin />
     </div></details>
-    <AdCampaignOperations key={campaign.history[0]?.id} campaignId={campaign.id} chargedAmount={campaign.chargedAmount} admin onSettled={reload} />
+    <AdCampaignOperations key={campaign.history[0]?.id} campaignId={campaign.id} admin onSettled={reload} />
     <div className="button-row">
       {(steps[campaign.status] ?? []).map(([status, label]) => {
         const blocked = status === "scheduled" && (campaign.billing === "unpaid" || campaign.startsAt <= new Date().toISOString());
@@ -167,7 +167,7 @@ function AdminCampaign({ campaign, busy, update, reload }: { campaign: Campaign;
     </div>
     {pending && <form className="summary-box stack" onSubmit={submit}>
       <strong>{pending[1]}할까요?</strong>
-      {pending[0] === "live" && campaign.billing === "held" && <span>고정가는 시작 시 차감하고, 집행분 정산은 종료 후 내역을 확정해요.</span>}
+      {pending[0] === "live" && campaign.billing === "held" && <span>수동·리포트 연동 광고는 집행 후 원가를 확인하고 최종 정산해요.</span>}
       {needsMemo && campaign.billing === "held" && <span>예치금 {krw(campaign.chargedAmount)}이 {campaign.payerId ? "에이전시" : "셀러"} 충전금으로 반환돼요.</span>}
       {needsPrice && <label>견적 광고비 (원)<input name="price" type="number" min={1000} max={100000000} step={1} required placeholder="예: 300000" /></label>}
       <label>{needsMemo ? "사유 (셀러에게 표시)" : "관리자 메모 (선택)"}<input name="memo" maxLength={300} required={needsMemo} /></label>
@@ -422,7 +422,7 @@ function ProductSettings({ item, busy, update }: { item: ProductRow; busy: boole
       minQuantity: Number(values.get("minQuantity")), maxQuantity: Number(values.get("maxQuantity")),
       media: provider ? { provider, unitCost: Number(values.get("unitCost")), minQuantity: Number(values.get("mediaMin")), maxQuantity: Number(values.get("mediaMax")) } : null,
     };
-    if (await update({ action: "saveCatalog", id: item.id, enabled: values.get("enabled") === "yes", price, ...optional },
+    if (await update({ action: "saveCatalog", id: item.id, kind: item.isPlan ? "plan" : "ad", enabled: values.get("enabled") === "yes", price, ...optional },
       { success: `${item.name} 판매 설정을 저장했어요.` })) setEditing(false);
   }
 
@@ -531,7 +531,7 @@ function Integrations({ data }: { data: AdminData }) {
           <div><dt>LIVE API</dt><dd>버즈빌 광고그룹 리포트 조회</dd></div>
           <div><dt>후속 후보</dt><dd>애드팝콘</dd></div>
         </dl>
-        <p className="small-note">조회 연동은 서버에서 LIVEBOOST_BUZZVIL_REPORTS와 광고주 토큰을 설정한 뒤 사용해요. 캠페인 생성과 변경은 광고센터에서 처리하고 접수 번호 및 검증된 결과를 등록하세요.</p>
+        <p className="small-note">조회 연동은 서버에서 LIVEBOOST_BUZZVIL_REPORTS와 광고주 토큰을 설정한 뒤 사용해요. 캠페인 생성과 변경은 광고센터에서 처리하세요. 수동 접수 건에도 리포트 ID를 연결할 수 있어요.</p>
         <Link className="button soft compact" href="/admin/products">상품 접수·연동 설정</Link>
       </section>
       <section className="card panel wide stack">

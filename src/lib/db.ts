@@ -1,10 +1,12 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { usingPreviewData } from "./preview";
 
 // 로컬 개발용 SQLite 연결. 운영 전환 시 같은 테이블 구조로 PostgreSQL에 옮길 수 있게
 // 금액은 모두 정수(원), 시간은 ISO 문자열로 저장한다.
-const local = globalThis as typeof globalThis & { liveboostDb?: DatabaseSync; liveboostSchemaVersion?: number };
+type DatabaseCache = { liveboostDb?: DatabaseSync; liveboostSchemaVersion?: number };
+const caches = globalThis as typeof globalThis & DatabaseCache & { liveboostPreviewDb?: DatabaseCache };
 
 const migrations: string[] = [
   // 1: 첫 버전 테이블
@@ -197,13 +199,36 @@ const migrations: string[] = [
     PRIMARY KEY(deliveryId,requestKey)
   );
   `,
+  // 8: 월정액과 광고 설정 분리 및 수동 접수 건의 독립 리포트 연결
+  `
+  UPDATE catalog_settings SET id='legacy-premium' WHERE id='premium';
+  INSERT INTO catalog_settings(id,enabled,price,updatedAt)
+    SELECT 'premium-plan',0,COALESCE(price,799000),updatedAt FROM catalog_settings WHERE id='legacy-premium';
+  ALTER TABLE ad_deliveries ADD COLUMN reportReference TEXT;
+  UPDATE ad_deliveries SET reportReference=reference WHERE mode='live' AND provider='buzzvil';
+  CREATE INDEX ad_delivery_report ON ad_deliveries(provider,reportReference);
+  `,
+  // 9: 공급사에서 최근 조회한 지표와 운영자가 확인해 입력한 지표 분리
+  `
+  ALTER TABLE ad_deliveries ADD COLUMN reportMetrics TEXT NOT NULL DEFAULT '{}';
+  UPDATE ad_deliveries SET
+    reportMetrics=json_patch('{}',json_object('clicks',json_extract(metrics,'$.clicks'),
+      'impressions',json_extract(metrics,'$.impressions'),
+      'conversions',CASE WHEN instr(reportReference,':')=0 THEN json_extract(metrics,'$.conversions') END)),
+    metrics=CASE WHEN instr(reportReference,':')=0 THEN json_remove(metrics,'$.clicks','$.impressions','$.conversions')
+      ELSE json_remove(metrics,'$.clicks','$.impressions') END
+    WHERE syncedAt IS NOT NULL AND reportReference IS NOT NULL AND syncedAt=updatedAt;
+  `,
 ];
 
 export function db() {
+  const preview = usingPreviewData();
+  const local = preview ? (caches.liveboostPreviewDb ??= {}) : caches;
   if (local.liveboostDb && local.liveboostSchemaVersion === migrations.length) return local.liveboostDb;
   let connection = local.liveboostDb;
   if (!connection) {
-    const directory = process.env.LIVEBOOST_DATA_DIR || join(process.cwd(), ".data");
+    const dataRoot = process.env.LIVEBOOST_DATA_DIR || join(process.cwd(), ".data");
+    const directory = preview ? join(dataRoot, "preview-demo") : dataRoot;
     mkdirSync(directory, { recursive: true });
     connection = new DatabaseSync(join(directory, "liveboost.sqlite"));
     connection.exec("PRAGMA busy_timeout = 3000; PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
@@ -212,7 +237,8 @@ export function db() {
   if (Number(currentVersion.get()?.user_version) < migrations.length) {
     connection.exec("BEGIN IMMEDIATE");
     try {
-      for (let index = Number(currentVersion.get()?.user_version); index < migrations.length; index += 1) {
+      const startingVersion = Number(currentVersion.get()?.user_version);
+      for (let index = startingVersion; index < migrations.length; index += 1) {
         if (index === 1) {
           // 첫 버전 DB에는 user_version 기록이 없으므로 이미 있는 컬럼은 건너뛴다.
           for (const statement of migrations[index].split(";").map((part) => part.trim()).filter(Boolean)) {
@@ -222,6 +248,10 @@ export function db() {
           }
         } else {
           connection.exec(migrations[index]);
+        }
+        if (index === 7 && startingVersion < 7) {
+          // 광고 상품 도입 전 저장된 설정은 월정액용으로 확정할 수 있다.
+          connection.exec("UPDATE catalog_settings SET enabled=(SELECT enabled FROM catalog_settings WHERE id='legacy-premium') WHERE id='premium-plan'");
         }
         connection.exec(`PRAGMA user_version = ${index + 1}`);
       }

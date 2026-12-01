@@ -45,9 +45,9 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--primary); }
 
 /* Public header and account screens */
 .public-header, .landing .public-header { color: var(--ink); background: #fff9fcee; border-bottom: 1px solid #e8dcea; backdrop-filter: blur(12px); }
-.public-navigation > a, .public-product-menu > button, .public-account > a:not(.button) { color: var(--ink); }
-.public-navigation > a:hover, .public-navigation > a[aria-current], .public-product-menu > button:hover,
-.public-product-menu > button[data-current="true"], .public-account > a:not(.button):hover { color: var(--rose-deep); }
+.public-navigation > a, .public-product-menu > summary, .public-account > a:not(.button) { color: var(--ink); }
+.public-navigation > a:hover, .public-navigation > a[aria-current], .public-product-menu > summary:hover,
+.public-product-menu > summary[data-current="true"], .public-account > a:not(.button):hover { color: var(--rose-deep); }
 .public-submenu { background: #fffaff; color: var(--ink); border-color: var(--border); box-shadow: 0 14px 36px #39214620; }
 .public-submenu a:hover, .public-submenu a[aria-current] { background: #f7e9f2; }
 .public-submenu span { color: var(--muted); }
@@ -92,6 +92,6 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--primary); }
 .bar.green, .dot.green { background: #c781a5; }
 .toast { bottom: 4.7rem; background: #794462; }
 @media (max-width: 900px) {
-  .public-navigation.is-open { background: #fff9fdec; border-color: var(--border); }
-  .public-navigation > a:hover, .public-product-menu > button:hover, .public-submenu { background: #f9ebf5; }
+  .public-header:has(.public-menu-switch[open]) .public-navigation { background: #fff9fdec; border-color: var(--border); }
+  .public-navigation > a:hover, .public-product-menu > summary:hover, .public-submenu { background: #f9ebf5; }
 }

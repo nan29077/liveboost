@@ -44,7 +44,7 @@ export const plans = [
   { id: "basic", name: "BASIC", price: 99000, slots: 4, description: "월 4회 안팎으로 방송하는 셀러", benefits: ["일반 시간대 예약", "기본 성과 리포트"] },
   { id: "standard", name: "STANDARD", price: 199000, slots: 8, description: "매주 정기적으로 방송하는 셀러", benefits: ["기본 타깃 설정", "상세 성과 리포트"] },
   { id: "pro", name: "PRO", price: 399000, slots: 16, description: "매주 여러 번 방송하는 셀러", benefits: ["고급 타깃 설정", "광고 성과 분석"] },
-  { id: "premium", name: "PREMIUM", price: 799000, slots: 30, description: "여러 채널을 함께 운영하는 팀", benefits: ["다수 채널 관리", "전담 매니저"] },
+  { id: "premium-plan", name: "PREMIUM", price: 799000, slots: 30, description: "여러 채널을 함께 운영하는 팀", benefits: ["다수 채널 관리", "전담 매니저"] },
 ];
 
 export type MediaTerms = { provider: "buzzvil" | "adpopcorn" | "mock"; unitCost: number; minQuantity: number; maxQuantity: number };

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 import { Building2 } from "lucide-react";
 import { offers, packages } from "@/lib/catalog";
-import { billingLabel, ledgerLabel, ledgerSign, paymentStatusLabel, statusLabel, type AccountActivity, type AgencySummary, type SellerSummary } from "@/lib/workspace";
+import { agencyCommission, billingLabel, ledgerLabel, ledgerSign, paymentStatusLabel, statusLabel, type AccountActivity, type AgencySummary, type SellerSummary } from "@/lib/workspace";
 import { Avatar } from "./avatar";
 import { CampaignHistory } from "./campaign-details";
 import { Empty, fullDate, Heading, krw, type Update } from "./ui";
@@ -133,7 +133,7 @@ export function AdminMember({ member, busy, update }: { member: SellerSummary | 
               <div><dt>셀러 판매가 합계</dt><dd>{item.price === null ? "견적 대기" : krw(item.price)}</dd></div>
               <div><dt>플랫폼 청구 합계</dt><dd>{krw(item.chargedAmount)}{item.agencyName && ` · ${item.agencyName}`}</dd></div>
               {item.unitCost !== null && item.unitCost !== undefined && <div><dt>매체 원가 합계</dt><dd>{krw(item.unitCost * (item.quantity ?? 1))}</dd></div>}
-              {item.agencyName && item.price !== null && <div><dt>예상 수수료</dt><dd>{krw(item.price - item.chargedAmount)} · {item.price ? ((item.price - item.chargedAmount) / item.price * 100).toFixed(2) : "0"}%</dd></div>}
+              {item.agencyName && item.price !== null && <div><dt>예상 수수료</dt><dd>{krw(agencyCommission(item))} · {item.price ? (agencyCommission(item) / item.price * 100).toFixed(2) : "0"}%</dd></div>}
               {item.revenue !== null && <div><dt>구매 매출</dt><dd>{krw(item.revenue)}</dd></div>}
             </dl>
             <details><summary>광고 처리 기록</summary><CampaignHistory campaign={item} admin /></details>

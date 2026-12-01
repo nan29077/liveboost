@@ -87,7 +87,7 @@ export function Landing() {
 
     function wheel(event: WheelEvent) {
       if (!pages || !event.cancelable || event.ctrlKey || event.metaKey || Math.abs(event.deltaX) > Math.abs(event.deltaY) || event.deltaY === 0) return;
-      if (event.target instanceof Element && event.target.closest("[data-guide-menu], .public-navigation.is-open")) return;
+      if (event.target instanceof Element && event.target.closest("[data-guide-menu], .public-header:has(.public-menu-switch[open]) .public-navigation")) return;
       const direction = Math.sign(event.deltaY);
       if (canScrollInside(event.target, direction)) return;
       event.preventDefault();

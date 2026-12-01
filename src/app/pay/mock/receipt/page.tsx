@@ -1,8 +1,10 @@
 import { notFound } from "next/navigation";
+import { headers } from "next/headers";
 import { Brand } from "@/components/brand";
 import { paymentMethodLabel } from "@/lib/payments/gateway";
 import { mockReceipt } from "@/lib/payments/mock-gateway";
 import { testToolsEnabled } from "@/lib/store";
+import { isLocalHost } from "@/lib/http";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "모의 영수증" };
@@ -11,7 +13,7 @@ const won = (value: number) => `${new Intl.NumberFormat("ko-KR").format(value)}�
 
 export default async function Receipt({ searchParams }: { searchParams: Promise<{ key?: string }> }) {
   const { key } = await searchParams;
-  if (!testToolsEnabled() || typeof key !== "string") notFound();
+  if (!isLocalHost((await headers()).get("host")) || !testToolsEnabled() || typeof key !== "string") notFound();
   const row = mockReceipt(key);
   if (!row) notFound();
   return <div className="pay-screen light"><div className="pay-window result"><div className="pay-brand"><Brand /></div>

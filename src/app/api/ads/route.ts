@@ -1,9 +1,10 @@
 import { NextRequest } from "next/server";
 import { AdsError, adRule, assetList, campaignAsset, isAdId, isUuid, readDraft, saveAdRule, saveAsset, writeDraft } from "@/lib/ad-store";
-import { campaignAdView, reviseAdCampaign, settleAdCampaign, syncDelivery, updateDelivery } from "@/lib/ad-operations";
+import { campaignAdView, completeSettlementCost, reviseAdCampaign, settleAdCampaign, syncDelivery, updateDelivery } from "@/lib/ad-operations";
 import { cookieName, json, siteRequest } from "@/lib/http";
 import { db } from "@/lib/db";
 import { sessionAccount, testToolsEnabled, type Account } from "@/lib/store";
+import { usingPreviewData, withHostData } from "@/lib/preview";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -28,6 +29,10 @@ function failed(error: unknown) {
 }
 
 export function GET(request: NextRequest) {
+  return withHostData(request.headers.get("host"), () => readAds(request));
+}
+
+function readAds(request: NextRequest) {
   try {
     const account = requireAccount(request);
     const query = request.nextUrl.searchParams;
@@ -89,6 +94,10 @@ async function boundedBody(request: NextRequest, limit: number) {
 }
 
 export async function POST(request: NextRequest) {
+  return withHostData(request.headers.get("host"), () => updateAds(request));
+}
+
+async function updateAds(request: NextRequest) {
   try {
     const account = requireAccount(request);
     const type = request.headers.get("content-type");
@@ -102,7 +111,11 @@ export async function POST(request: NextRequest) {
     if (account.role === "admin") {
       if (input.action === "saveRule" && isAdId(input.offer)) return json(saveAdRule(input.offer, input.version, input.form, input.operations));
       if (input.action === "updateDelivery") updateDelivery(input);
-      else if (input.action === "syncDelivery") await syncDelivery(input);
+      else if (input.action === "syncDelivery") {
+        if (usingPreviewData()) throw new AdsError("공개 미리보기에서는 외부 매체에 연결할 수 없어요.", 403);
+        await syncDelivery(input);
+      }
+      else if (input.action === "completeSettlementCost") completeSettlementCost(input, account.name);
       else if (input.action === "settle") settleAdCampaign(input, account.name);
       else throw new AdsError("지원하지 않는 관리자 작업이에요.");
       return json({ campaign: campaignAdView(input.campaign, account, testToolsEnabled()) });
@@ -112,7 +125,7 @@ export async function POST(request: NextRequest) {
       reviseAdCampaign(input, account);
       return json({ campaign: campaignAdView(input.campaign, account, testToolsEnabled()) });
     }
-    if (["saveRule", "updateDelivery", "syncDelivery", "settle"].includes(input.action)) throw new AdsError("최고관리자 권한이 필요해요.", 403);
+    if (["saveRule", "updateDelivery", "syncDelivery", "completeSettlementCost", "settle"].includes(input.action)) throw new AdsError("최고관리자 권한이 필요해요.", 403);
     if (input.action !== "saveDraft" || !isAdId(input.offer)) throw new AdsError("지원하지 않는 작성 작업이에요.");
     writeDraft(account.id, input.offer, input.draft);
     return json({ saved: true });

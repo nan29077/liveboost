@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import { Building2, CalendarDays, Copy, House, Plus, Share2, UserRound, Users, Wallet } from "lucide-react";
-import { billingLabel, statusLabel, type AgencyTab, type Campaign, type Status, type Workspace } from "@/lib/workspace";
+import { agencyCommission, billingLabel, statusLabel, type AgencyTab, type Campaign, type Status, type Workspace } from "@/lib/workspace";
 import { PlatformOptions } from "./account";
 import { Avatar } from "./avatar";
 import { AppShell, type NavGroup } from "./app-shell";
@@ -117,7 +117,7 @@ const agencyActions: Partial<Record<Status, { status: Status; label: string }[]>
 
 function AgencyCampaign({ item, busy, update }: { item: Campaign; busy: boolean; update: Update }) {
   const [pending, setPending] = useState<{ status: Status; label: string } | null>(null);
-  const commission = (item.price ?? 0) - item.chargedAmount;
+  const commission = agencyCommission(item);
   const rate = item.price ? commission / item.price * 100 : 0;
   return <article className="card panel stack">
     <div className="campaign-top"><div>
@@ -144,7 +144,7 @@ function AgencyCampaign({ item, busy, update }: { item: Campaign; busy: boolean;
     </div>
     {pending && <div className="summary-box">
       <strong>{pending.label} 처리할까요?</strong>
-      {pending.status === "live" && <p>고정가는 시작 시 차감하고, 집행분 정산은 완료 후 처리해요.</p>}
+      {pending.status === "live" && <p>수동 집행 광고비는 예치 상태를 유지하고 운영자가 종료 후 정산해요.</p>}
       <div className="button-row"><button className="button primary compact" disabled={busy} onClick={async () => {
         if (await update({ action: "changeStatus", id: item.id, status: pending.status }, { success: "광고 상태를 변경했어요." })) setPending(null);
       }}>확인</button><button className="button outline compact" onClick={() => setPending(null)}>닫기</button></div>

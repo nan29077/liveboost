@@ -11,6 +11,26 @@ export type AdminTab = typeof adminTabs[number];
 export const agencyTabs = ["overview", "sellers", "apply", "campaigns", "wallet", "profile"] as const;
 export type AgencyTab = typeof agencyTabs[number];
 
+export function safeAccountNext(value: unknown): string {
+  if (typeof value !== "string") return "";
+  if (/^\/(dashboard|wallet|membership|schedule|profile|channels|apply(?:(?:\?offer=|\/)[a-z-]+)?)$/.test(value) ||
+      /^\/agency\/apply\?offer=[a-z-]+$/.test(value) || value === "/admin" || value === "/agency" ||
+      adminTabs.some((tab) => value === `/admin/${tab}`) || agencyTabs.some((tab) => value === `/agency/${tab}`)) return value;
+  return "";
+}
+
+export function accountDestination(role: Role, value: unknown) {
+  const next = safeAccountNext(value);
+  if (role === "admin") return next.startsWith("/admin") ? next : "/admin";
+  if (role === "agency") return next.startsWith("/agency") ? next : "/agency";
+  return next && !next.startsWith("/admin") && !next.startsWith("/agency") ? next : "/dashboard";
+}
+
+export function agencyCommission(campaign: Pick<Campaign, "price" | "chargedAmount" | "billing">) {
+  if (campaign.billing !== "captured" && campaign.billing !== "held") return 0;
+  return (campaign.price ?? 0) - campaign.chargedAmount;
+}
+
 export type Campaign = {
   id: string;
   title: string;

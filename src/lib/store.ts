@@ -10,8 +10,9 @@ import { BillingError, confirmCharge, createCharge, expireStalePayments, failCha
 import { db, nowIso, transaction } from "./db";
 import { fetchMediaTerms } from "./media";
 import { gateway, paymentMethodLabel } from "./payments";
+import { testToolsEnabled, usingPreviewData } from "./preview";
 import { wallet, WalletError, walletSummary } from "./wallet";
-import { campaignNeedsAttention, emptyWorkspace, type AccountActivity, type AdminData, type AgencySeller, type AgencySummary, type Billing, type Campaign, type CampaignHistory, type Channel, type LedgerEntry, type Role, type SellerSummary, type SellerStatusEvent, type Status, type Workspace } from "./workspace";
+import { agencyCommission, campaignNeedsAttention, emptyWorkspace, type AccountActivity, type AdminData, type AgencySeller, type AgencySummary, type Billing, type Campaign, type CampaignHistory, type Channel, type LedgerEntry, type Role, type SellerSummary, type SellerStatusEvent, type Status, type Workspace } from "./workspace";
 
 export type Account = NonNullable<Workspace["user"]> & { id: string; agencyCode?: string; inviteKey?: string };
 type CampaignRow = Omit<Campaign, "history"> & { membershipId: string | null; ownerId: string };
@@ -23,14 +24,14 @@ export class WorkspaceError extends Error {
 }
 
 // 테스트 계정. 비밀번호 없이 로그인 화면의 버튼으로만 들어갈 수 있다(개발 모드 전용).
-export const testToolsEnabled = () => process.env.LIVEBOOST_TEST_TOOLS === "true" ||
-  (process.env.NODE_ENV !== "production" && process.env.LIVEBOOST_TEST_TOOLS !== "false");
+export { testToolsEnabled } from "./preview";
 const demoSellerId = "demo-seller";
 const demoAgencyId = "demo-agency";
 const demoAgencySellerId = "demo-agency-seller";
 const demoAdmin: Account = { id: "demo-admin", role: "admin", name: "테스트 최고관리자", email: "admin@liveboost.test", platforms: [], otherPlatform: "", demo: true };
 
 function configuredAdmin() {
+  if (usingPreviewData()) return null;
   const email = process.env.LIVEBOOST_ADMIN_EMAIL?.trim().toLowerCase();
   const credential = /^([a-f0-9]{32}):([a-f0-9]{128})$/.exec(process.env.LIVEBOOST_ADMIN_PASSWORD_HASH ?? "");
   if (!email || !credential) return null;
@@ -138,7 +139,7 @@ export function getWorkspace(account: Account | null): Workspace {
   const testTools = testToolsEnabled();
   const role = account?.role;
   const catalog = catalogSettings(role === "admin" || role === "agency" ? role : "public", role === "seller" ? account?.id : undefined);
-  const base = { ...emptyWorkspace, catalog, testTools, checkoutAvailable: !account?.agencyId && (testTools || !gateway().testMode) };
+  const base = { ...emptyWorkspace, catalog, testTools, checkoutAvailable: !usingPreviewData() && !account?.agencyId && (testTools || !gateway().testMode) };
   if (!account) return base;
   expireStalePayments();
   const { id, agencyCode, inviteKey, ...user } = account;
@@ -225,7 +226,7 @@ function adminData(): AdminData {
       ...item, sellers: sellers.filter(({ agencyId }) => agencyId === id).length, balance: wallet.balance, held: wallet.held,
       charged: wallet.totalCharged, spent: wallet.totalSpent, campaigns: own.length, demo: id === demoAgencyId,
       activeCampaigns: own.filter(({ status }) => ["requested", "approved", "scheduled", "live"].includes(status)).length,
-      grossCommission: own.filter(({ billing }) => billing === "captured").reduce((sum, campaign) => sum + ((campaign.sellerUnitPrice ?? 0) * (campaign.quantity ?? 1) - campaign.chargedAmount), 0),
+      grossCommission: own.filter(({ billing }) => billing === "captured").reduce((sum, campaign) => sum + agencyCommission(campaign), 0),
     } as AgencySummary;
   });
   const daily = Array.from({ length: 14 }, (_, index) => {
@@ -528,7 +529,8 @@ function createCampaign(input: Input, owner: Account) {
 
 function buyMembership(input: Input, owner: Account) {
   transaction(() => {
-    const plan = currentCatalog(catalogSettings()).plans.find(({ id }) => id === input.planId);
+    const planId = input.planId === "premium" ? "premium-plan" : input.planId;
+    const plan = currentCatalog(catalogSettings()).plans.find(({ id }) => id === planId);
     if (!plan) throw new WorkspaceError("현재 구매 가능한 멤버십을 다시 선택해 주세요.", 409);
     if (Object.hasOwn(input, "expectedPrice") && input.expectedPrice !== plan.price) {
       throw new WorkspaceError("멤버십 가격이 변경됐어요. 화면을 새로고침해 현재 가격을 확인해 주세요.", 409);
@@ -782,6 +784,7 @@ export async function updateWorkspace(account: Account, input: Input): Promise<R
       case "setSellerAccess": requireRole(account.role, "admin"); return setSellerAccess(input, account);
       case "saveCatalog": {
         requireRole(account.role, "admin");
+        if (input.id === "premium" && input.kind !== "ad") throw new WorkspaceError("프리미엄 상품 코드가 분리됐어요. 화면을 다시 열고 저장해 주세요.", 409);
         try { saveOfferTermsAndPricing(input); }
         catch (error) {
           if (error instanceof Error && error.message === "INVALID_CATALOG") throw new WorkspaceError("원가, 공급가, 판매가와 신청 수량을 확인해 주세요.");

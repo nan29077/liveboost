@@ -1,9 +1,11 @@
 import Link from "next/link";
+import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { Pin } from "lucide-react";
 import { BusinessDetails } from "@/components/site-experience";
 import { documentTitles } from "@/lib/service-data";
 import { businessInfo, publicNotices, publishedDocument } from "@/lib/site-content";
+import { withHostData } from "@/lib/preview";
 import { seoulTime } from "@/lib/workspace";
 
 export const dynamic = "force-dynamic";
@@ -18,9 +20,11 @@ export default async function InformationPage({ params }: { params: Promise<{ se
   const { section } = await params;
   if (!Object.hasOwn(names, section)) notFound();
   const title = names[section as keyof typeof names];
-  const business = section === "business" ? businessInfo() : null;
-  const notices = section === "notices" ? publicNotices() : null;
-  const doc = section === "terms" || section === "privacy" ? publishedDocument(section) : null;
+  const { business, notices, doc } = withHostData((await headers()).get("host"), () => ({
+    business: section === "business" ? businessInfo() : null,
+    notices: section === "notices" ? publicNotices() : null,
+    doc: section === "terms" || section === "privacy" ? publishedDocument(section) : null,
+  }));
   return <>
     <nav className="guide-tabs" aria-label="서비스 정보">{Object.entries(names).map(([key, name]) =>
       <Link key={key} href={`/information/${key}`} aria-current={section === key ? "page" : undefined}>{name}</Link>)}</nav>

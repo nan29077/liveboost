@@ -18,6 +18,7 @@ const newPassword = randomUUID();
 const sellerEmail = "seller-verification@example.test";
 const workspace = "/api/workspace";
 const ads = "/api/ads";
+const configuredPreviewHost = "preview-verification.example.test";
 const service = "/api/service";
 const mock = "/api/mock-pg";
 const webhook = "/api/payments/webhook";
@@ -48,15 +49,18 @@ async function freePort() {
   return port;
 }
 
-async function startApp(dataDir, testTools) {
+async function startApp(dataDir, testTools, confirmedFixture = false) {
   const port = await freePort();
   const base = `http://127.0.0.1:${port}`;
-  const server = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "--hostname", "127.0.0.1", "--port", String(port)], {
+  const fixtureArgs = confirmedFixture ? ["--require", resolve("scripts/fixtures/buzzvil-report.cjs")] : [];
+  const server = spawn(process.execPath, [...fixtureArgs, "node_modules/next/dist/bin/next", "start", "--hostname", "127.0.0.1", "--port", String(port)], {
     env: {
       ...process.env, LIVEBOOST_DATA_DIR: dataDir, LIVEBOOST_TEST_TOOLS: String(testTools),
       LIVEBOOST_ADMIN_EMAIL: adminEmail, LIVEBOOST_ADMIN_PASSWORD_HASH: adminPasswordHash, MOCK_PG_WEBHOOK_SECRET: webhookSecret, PAYMENT_PROVIDER: "mock",
       LIVEBOOST_SITE_URL: "https://liveboost-verification.example.test",
-      LIVEBOOST_BUZZVIL_REPORTS: "false",
+      LIVEBOOST_PREVIEW_URL: `https://${configuredPreviewHost}`, LIVEBOOST_PREVIEW_DEMO: "true",
+      LIVEBOOST_AD_BILLING_CONFIRMED: String(confirmedFixture), LIVEBOOST_BUZZVIL_REPORTS: String(confirmedFixture),
+      LIVEBOOST_BUZZVIL_AD_TOKEN: confirmedFixture ? "local-test-only" : "",
     },
     windowsHide: true, stdio: ["ignore", "pipe", "pipe"],
   });
@@ -70,7 +74,7 @@ async function startApp(dataDir, testTools) {
     if (server.exitCode === null) server.kill();
     await stopped;
   }
-  for (let attempt = 0; attempt < 80; attempt++) {
+  for (let attempt = 0; attempt < 480; attempt++) {
     if (server.exitCode !== null) break;
     try {
       if ((await fetch(base + workspace)).ok) return { base, stop, logs: () => output };
@@ -330,6 +334,7 @@ async function verifyAgency(app) {
   assert.equal(publicAccount.body.user.agencyName, "수정한 에이전시");
   assert.match(publicAccount.headers["set-cookie"][0], /; Secure/i);
   assert.equal((await requestWithHost(app.base, publicHost, `https://${publicHost}`, { action: "demo", role: "agency" })).status, 403);
+  assert.equal((await requestWithHost(app.base, configuredPreviewHost, `https://${configuredPreviewHost}`, { action: "demo", role: "admin" })).status, 403);
   assert.equal((await requestWithHost(app.base, publicHost, `https://${publicHost}`, {}, webhook)).status, 403);
   await affiliate.workspace({ action: "createCharge", amount: 10000, method: "card" }, 403);
   await affiliate.workspace({ ...draft(), offerId: "live" }, 403);
@@ -516,12 +521,134 @@ async function verifyAdOperations(app) {
   console.log("상품 상세와 버전별 양식, 임시 저장·소재 접근 제한, 패키지 부분 집행·단일 정산 검증 통과");
 }
 
+async function verifyNativeLogin(base) {
+  for (const [role, page] of [["admin", "/admin"], ["agency", "/agency"], ["seller", "/dashboard"]]) {
+    const response = await fetch(base + workspace, {
+      method: "POST", redirect: "manual", headers: { Origin: base },
+      body: new URLSearchParams({ action: "demo", role, next: "//example.invalid" }),
+    });
+    assert.equal(response.status, 303);
+    assert.equal(new URL(response.headers.get("location"), base).href, base + page);
+    const cookie = response.headers.getSetCookie()[0].split(";")[0];
+    assert.equal((await (await fetch(base + workspace, { headers: { cookie } })).json()).user.role, role);
+  }
+  const denied = await fetch(base + workspace, { method: "POST", redirect: "manual",
+    headers: { Origin: "https://other.example.test" }, body: new URLSearchParams({ action: "demo", role: "admin" }) });
+  assert.equal(denied.status, 403);
+}
+
+async function prepareManualSettlement(app) {
+  const admin = client(app.base);
+  const agency = client(app.base);
+  const seller = client(app.base);
+  await admin.workspace(auth(adminEmail, adminPassword));
+  const agencyEmail = "commission-check@example.test";
+  const password = randomUUID();
+  const state = await agency.workspace({ action: "signUpAgency", email: agencyEmail, password, name: "할증 검증" }, 201);
+  await seller.workspace({ action: "signUp", name: "수동 접수 셀러", email: "manual-check@example.test", password,
+    platforms: ["그립 (Grip)"], inviteKey: state.agency.inviteKey }, 201);
+  const sellerId = (await agency.workspace()).agency.sellers[0].id;
+  const agencyId = (await admin.workspace()).admin.agencies.find((row) => row.email === agencyEmail).id;
+  await admin.workspace({ action: "adjustWallet", sellerId: agencyId, amount: 1000, memo: "격리 DB 가상 잔액" });
+
+  const premium = { action: "saveCatalog", id: "premium", price: 32100, enabled: true };
+  assert.match(await seller.request("/products/ads/premium"), /집행 상담하기/);
+  await admin.workspace(premium, 409);
+  await admin.workspace({ ...premium, kind: "ad" });
+  const settings = (await seller.workspace()).catalog;
+  assert.equal(settings.find((item) => item.id === "premium").price, 32100);
+  assert.equal(settings.find((item) => item.id === "premium-plan").price, 799000);
+  await admin.workspace({ ...premium, id: "premium-plan", kind: "plan", price: 888000 });
+  await admin.workspace({ ...premium, kind: "ad", enabled: false });
+  assert.match(await seller.request("/products/ads/premium"), /집행 상담하기/);
+  assert.match(await seller.request("/products/membership"), /888,000원/);
+
+  await admin.workspace({ action: "saveCatalog", id: "alert", enabled: true, price: 200, agencyPrice: 150 });
+  const rule = await admin.request(ads + "?offer=alert");
+  const saved = await admin.request(ads, { action: "saveRule", offer: "alert", version: rule.form.version, form: rule.form,
+    operations: { ...rule.operations, mode: "manual", settlement: "fixed", surchargeBps: 1000 } });
+  const request = { ...draft(), sellerId, offerId: "alert", expectedTotal: 165,
+    application: { version: saved.form.version, answers: { product: "검증 상품", alert: "방송 일정 알림" } } };
+  const placed = await agency.workspace(request);
+  const id = placed.result.campaignId;
+  const view = async () => (await admin.request(ads + "?campaign=" + id)).campaign;
+  const item = (await view()).deliveries[0];
+  const operation = { campaign: id, delivery: item.id };
+  const change = async (status, extra = {}) => admin.request(ads, { ...operation, action: "updateDelivery", status,
+    key: randomUUID(), revision: (await view()).deliveries[0].updatedAt, ...extra });
+  await admin.workspace({ action: "changeStatus", id, status: "approved" });
+  assert.equal((await view()).deliveries[0].status, "queued");
+  await change("approved", { reference: "manual-confirmation", reportReference: "901:12", metrics: { orders: 0 } });
+  const sync = { ...operation, action: "syncDelivery", key: randomUUID() };
+  await admin.request(ads, sync, 502);
+  await admin.request(ads, sync, 502);
+  assert.equal((await view()).deliveries[0].syncedAt, null);
+  await change("scheduled");
+  await agency.workspace({ action: "changeStatus", id, status: "scheduled" });
+  await change("live");
+  const live = await agency.workspace({ action: "changeStatus", id, status: "live" });
+  assert.equal(live.wallet.totalSpent, 0);
+  assert.equal(live.wallet.held, 165);
+  await change("completed");
+  await agency.workspace({ action: "changeStatus", id, status: "completed" });
+  const settle = { campaign: id, action: "settle", charge: 165 };
+  await admin.request(ads, settle, 409);
+  await change("completed", { actualCost: 100 });
+  await admin.request(ads, settle, 409);
+  assert.equal((await agency.workspace()).wallet.held, 165);
+  return { operation, agencyId, agencyEmail, password, settle };
+}
+
+async function verifyConfirmedSettlement(app, dataDir, scenario) {
+  const { operation, agencyId, agencyEmail, password, settle } = scenario;
+  const admin = client(app.base);
+  const agency = client(app.base);
+  await admin.workspace(auth(adminEmail, adminPassword));
+  await agency.workspace(auth(agencyEmail, password));
+  const sync = { ...operation, action: "syncDelivery", key: randomUUID() };
+  const first = (await admin.request(ads, sync)).campaign.deliveries[0];
+  assert.deepEqual(first.metrics, { orders: 0, clicks: 11, impressions: 80 });
+  assert.ok(first.syncedAt);
+  assert.deepEqual(first.internal.reportMetricKeys.sort(), ["clicks", "impressions"]);
+  await admin.request(ads, { ...operation, action: "updateDelivery", revision: first.updatedAt, status: first.status,
+    key: randomUUID(), metrics: { clicks: 3 } }, 409);
+  assert.equal((await admin.request(ads, sync)).campaign.deliveries[0].syncedAt, first.syncedAt);
+  const second = (await admin.request(ads, { ...sync, key: randomUUID() })).campaign.deliveries[0];
+  assert.deepEqual(second.metrics, { orders: 0, impressions: 80 });
+  const publicView = await agency.request(ads + "?campaign=" + settle.campaign);
+  assert.doesNotMatch(JSON.stringify(publicView), /901:12|manual-confirmation|reportReference/);
+  await admin.request(ads, { ...settle, charge: 100 }, 400);
+  const finalized = (await admin.request(ads, settle)).campaign;
+  assert.equal(finalized.admin.actualCost, 100);
+  await admin.request(ads, settle);
+  const paid = await agency.workspace();
+  assert.equal(paid.wallet.held, 0);
+  assert.equal(paid.wallet.totalSpent, 165);
+  assert.equal(paid.campaigns[0].price - paid.campaigns[0].chargedAmount, 55);
+  assert.equal((await admin.workspace()).admin.agencies.find((a) => a.id === agencyId).grossCommission, 55);
+  await admin.request(ads, { ...sync, key: randomUUID() }, 409);
+
+  // Recreate the missing-cost state that older versions allowed after final settlement.
+  const connection = new DatabaseSync(join(dataDir, "liveboost.sqlite"));
+  try {
+    connection.prepare("UPDATE ad_deliveries SET actualCost=NULL WHERE id=?").run(operation.delivery);
+    connection.prepare("UPDATE ad_applications SET actualCost=NULL WHERE campaignId=?").run(operation.campaign);
+  } finally { connection.close(); }
+  const repair = { ...operation, action: "completeSettlementCost", key: randomUUID(), actualCost: 105 };
+  assert.equal((await admin.request(ads, repair)).campaign.admin.actualCost, 105);
+  await admin.request(ads, repair);
+  await admin.request(ads, { ...repair, actualCost: 120, key: randomUUID() }, 409);
+  assert.deepEqual((await agency.workspace()).wallet, paid.wallet);
+  console.log("프리미엄 가격 분리, 기본 차감 잠금, 수동 접수 리포트·재시도, 할증 차익과 정산 원가 보완 검증 통과");
+}
+
 const qaRoot = resolve(".data");
 await mkdir(qaRoot, { recursive: true });
 const dataDir = await mkdtemp(join(await realpath(qaRoot), "workspace-verify-"));
 let app;
 try {
   app = await startApp(dataDir, true);
+  await verifyNativeLogin(app.base);
   await verify(app, dataDir);
   await verifyAgency(app);
   await verifyAdOperations(app);
@@ -536,6 +663,10 @@ try {
   assert.equal(persisted.checkoutAvailable, false);
   await configured.workspace({ action: "createCharge", method: "card", amount: 10000 }, 503);
   console.log("프로덕션에서 테스트 도구 비활성화, 최고관리자 로그인 및 재시작 후 데이터 보존 검증 통과");
+  const scenario = await prepareManualSettlement(app);
+  await app.stop();
+  app = await startApp(dataDir, false, true);
+  await verifyConfirmedSettlement(app, dataDir, scenario);
 } catch (error) {
   if (app) console.error(app.logs());
   throw error;

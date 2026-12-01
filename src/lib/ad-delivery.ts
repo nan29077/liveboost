@@ -38,8 +38,8 @@ export type DeliveryView = {
   series: { date: string; metrics: AdMetrics }[];
   history: { status: DeliveryStatus; createdAt: string; message?: string; detail?: string }[];
   internal?: {
-    mode: "mock" | "manual" | "live"; provider: string; reference: string | null; externalStatus: string | null;
-    actualCost: number | null; reportedCost: number | null; productCode: string;
+    mode: "mock" | "manual" | "live"; provider: string; reference: string | null; reportReference: string | null; externalStatus: string | null;
+    actualCost: number | null; reportedCost: number | null; productCode: string; reportMetricKeys: string[];
   };
 };
 
@@ -47,5 +47,5 @@ export type CampaignAdView = {
   version: number; answers: { label: string; value: string }[]; assetId: string | null;
   deliveries: DeliveryView[]; summary: AdMetrics; settledAt: string | null; settledBilled: number | null;
   revision?: { form: AdForm; answers: AdAnswers; key: string };
-  admin?: { settlementMode: "fixed" | "usage"; actualCost: number | null; walletId: string; reserved: number };
+  admin?: { captureAllowed: boolean; awaitingCapture: boolean; settlementMode: "fixed" | "usage"; actualCost: number | null; walletId: string; reserved: number };
 };

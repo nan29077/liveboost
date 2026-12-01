@@ -3,6 +3,7 @@ import { cookieName, json, siteRequest } from "@/lib/http";
 import { addInquiryMessage, adminInquiries, inquiryInbox, openInquiry, readInquiry, setInquiryStatus } from "@/lib/inquiries";
 import { businessInfo, saveBusiness, saveDocument, saveNotice, siteSettings } from "@/lib/site-content";
 import { sessionAccount, WorkspaceError, type Account } from "@/lib/store";
+import { withHostData } from "@/lib/preview";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -18,6 +19,10 @@ function failure(error: unknown) {
 }
 
 export function GET(request: NextRequest) {
+  return withHostData(request.headers.get("host"), () => readService(request));
+}
+
+function readService(request: NextRequest) {
   try {
     const view = request.nextUrl.searchParams.get("view");
     if (!view) return json({ business: businessInfo() });
@@ -32,6 +37,10 @@ export function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  return withHostData(request.headers.get("host"), () => updateService(request));
+}
+
+async function updateService(request: NextRequest) {
   if (!siteRequest(request)) return json({ error: "라이브부스트 접속 주소를 확인해 주세요." }, 403);
   if (!request.headers.get("content-type")?.startsWith("application/json")) return json({ error: "요청 형식을 확인해 주세요." }, 415);
   try {

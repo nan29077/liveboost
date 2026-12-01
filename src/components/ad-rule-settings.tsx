@@ -57,7 +57,7 @@ export function AdRuleSettings({ offerId }: { offerId: string }) {
         <option value="mock">MOCK · 테스트용</option><option value="manual">MANUAL · 수동 집행</option><option value="live">LIVE API · 리포트 조회</option>
       </select></label>
       <label>광고비 확정<select name="settlement" defaultValue={operations.settlement}>
-        <option value="fixed">고정가 · 시작 시 차감</option><option value="usage">집행분 · 종료 후 정산</option>
+        <option value="fixed">고정가 · 약정 금액 정산</option><option value="usage">집행분 · 종료 후 정산</option>
       </select></label>
       <label>최소 신청 예산 (원)<input name="minimum" type="number" min={0} max={100000000} defaultValue={operations.minimum} required /></label>
       <label>상품 할증률 (%)<input name="surcharge" type="number" min={0} max={100} step={0.01} defaultValue={operations.surchargeBps / 100} required /></label>

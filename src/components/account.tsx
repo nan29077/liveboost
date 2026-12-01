@@ -6,16 +6,17 @@ import { useRouter } from "next/navigation";
 import { type FormEvent, useState } from "react";
 import { Building2, Check, FlaskConical, Radio, ShieldCheck, Store } from "lucide-react";
 import { platforms } from "@/lib/catalog";
+import { accountDestination } from "@/lib/workspace";
 import { workspaceAction } from "./ui";
 import { Brand } from "./brand";
 
 
-export function AccountForm({ signup, next, testTools, agencySignup = false, invite }: {
-  signup: boolean; next: string; testTools: boolean; agencySignup?: boolean; invite?: { key: string; code: string; name: string };
+export function AccountForm({ signup, next, testTools, agencySignup = false, previewOnly = false, authFailed = false, invite }: {
+  signup: boolean; next: string; testTools: boolean; agencySignup?: boolean; previewOnly?: boolean; authFailed?: boolean; invite?: { key: string; code: string; name: string };
 }) {
   const [selected, setSelected] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState(authFailed ? "처리하지 못했어요. 계정 정보와 가입 항목을 확인하고 다시 시도해 주세요." : "");
   const router = useRouter();
   const adminLogin = !signup && next.startsWith("/admin");
 
@@ -25,7 +26,7 @@ export function AccountForm({ signup, next, testTools, agencySignup = false, inv
     try {
       const result = await workspaceAction(input);
       const role = result.user?.role;
-      router.push(role === "admin" ? (adminLogin ? next : "/admin") : role === "agency" ? (next.startsWith("/agency") ? next : "/agency") : (adminLogin || next.startsWith("/agency") ? "/dashboard" : next || "/dashboard"));
+      router.push(accountDestination(role ?? "seller", next));
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "잠시 후 다시 시도해 주세요.");
       setBusy(false);
@@ -56,8 +57,11 @@ export function AccountForm({ signup, next, testTools, agencySignup = false, inv
       <div className="auth-mobile-brand"><Brand /></div>
       <div className="auth-form-wrap">
         <h1>{signup ? agencySignup ? "에이전시 가입" : "라이브셀러 가입" : adminLogin ? "최고관리자 로그인" : "라이브부스트 로그인"}</h1>
-        <p className="subtle">{invite ? `${invite.name} 소속 셀러로 가입해요.` : signup ? agencySignup ? "소속 셀러를 등록하고 광고를 대신 집행하세요." : "계정을 만들고 현재 방송 중인 플랫폼을 등록하세요." : "이메일과 비밀번호를 입력해 주세요."}</p>
-        <form onSubmit={submit} className="stack">
+        <p className="subtle">{previewOnly ? "공개 미리보기에서는 아래 테스트 계정으로 로그인하세요." : invite ? `${invite.name} 소속 셀러로 가입해요.` : signup ? agencySignup ? "소속 셀러를 등록하고 광고를 대신 집행하세요." : "계정을 만들고 현재 방송 중인 플랫폼을 등록하세요." : "이메일과 비밀번호를 입력해 주세요."}</p>
+        {!previewOnly && <form action="/api/workspace" method="post" onSubmit={submit} className="stack">
+          <input type="hidden" name="action" value={signup ? agencySignup ? "signUpAgency" : "signUp" : "signIn"} />
+          <input type="hidden" name="next" value={next} />
+          {invite && <input type="hidden" name="inviteKey" value={invite.key} />}
           {signup && <label>{agencySignup ? "에이전시 이름" : "셀러 이름"}<input name="name" autoComplete="organization" maxLength={80} required /></label>}
           <div className={signup ? "field-pair" : "stack"}>
             <label>이메일<input type="email" name="email" autoComplete="username" placeholder="seller@example.com" maxLength={254} required /></label>
@@ -70,20 +74,23 @@ export function AccountForm({ signup, next, testTools, agencySignup = false, inv
           </>}
           {error && <p className="form-error" role="alert">{error}</p>}
           <button type="submit" className="button primary full" disabled={busy}>{busy ? "처리 중…" : signup ? agencySignup ? "에이전시로 가입하기" : "라이브셀러로 가입하기" : "로그인"}</button>
-        </form>
-        {!adminLogin && <p className="auth-switch">{signup ? "이미 계정이 있나요?" : "아직 계정이 없나요?"}{" "}<Link href={`${signup ? "/login" : "/signup"}${next ? `?next=${encodeURIComponent(next)}` : ""}`}>{signup ? "로그인" : "셀러 가입"}</Link></p>}
-        {!adminLogin && !agencySignup && !invite && <p className="auth-switch">셀러를 관리하시나요? <Link href="/agency-signup">에이전시 가입</Link></p>}
+        </form>}
+        {previewOnly && error && <p className="form-error" role="alert">{error}</p>}
+        {!previewOnly && !adminLogin && <p className="auth-switch">{signup ? "이미 계정이 있나요?" : "아직 계정이 없나요?"}{" "}<Link href={`${signup ? "/login" : "/signup"}${next ? `?next=${encodeURIComponent(next)}` : ""}`}>{signup ? "로그인" : "셀러 가입"}</Link></p>}
+        {!previewOnly && !adminLogin && !agencySignup && !invite && <p className="auth-switch">셀러를 관리하시나요? <Link href="/agency-signup">에이전시 가입</Link></p>}
         {!signup && testTools && <section className="auth-demo" aria-labelledby="demo-title">
           <div className="auth-demo-head"><FlaskConical size={18} aria-hidden /><strong id="demo-title">테스트 계정으로 바로 로그인</strong></div>
-          <p>비밀번호 없이 화면과 기능을 확인할 수 있는 개발용 계정이에요.</p>
-          <div className="demo-grid">
-            <button type="button" className="demo-button admin" onClick={() => void deliver({ action: "demo", role: "admin" })} disabled={busy}>
+          <p>{previewOnly ? "이 주소에서 작성한 정보는 공개 테스트 계정 간에 공유돼요." : "비밀번호 없이 화면과 기능을 확인할 수 있는 개발용 계정이에요."}</p>
+          <form className="demo-grid" action="/api/workspace" method="post">
+            <input type="hidden" name="action" value="demo" />
+            <input type="hidden" name="next" value={next} />
+            <button type="submit" name="role" value="admin" className="demo-button admin" disabled={busy}>
               <ShieldCheck size={24} aria-hidden /><span><b>최고관리자</b><small>검수·결제·셀러 관리</small></span></button>
-            <button type="button" className="demo-button agency" onClick={() => void deliver({ action: "demo", role: "agency" })} disabled={busy}>
+            <button type="submit" name="role" value="agency" className="demo-button agency" disabled={busy}>
               <Building2 size={24} aria-hidden /><span><b>에이전시</b><small>소속 셀러·대리 집행</small></span></button>
-            <button type="button" className="demo-button seller" onClick={() => void deliver({ action: "demo", role: "seller" })} disabled={busy}>
+            <button type="submit" name="role" value="seller" className="demo-button seller" disabled={busy}>
               <Store size={24} aria-hidden /><span><b>라이브셀러</b><small>충전·광고 신청·성과</small></span></button>
-          </div>
+          </form>
         </section>}
       </div>
     </main>
@@ -96,11 +103,12 @@ export function PlatformOptions({ selected, onChange, otherPlatform }: { selecte
     <p className="subtle">사용하는 플랫폼을 모두 선택하세요.</p>
     <div className="platform-options">{platforms.map((platform) =>
       <label className={selected.includes(platform) ? "checked" : ""} key={platform}>
-        <input type="checkbox" checked={selected.includes(platform)} onChange={({ target }) =>
+        <input type="checkbox" name="platforms" value={platform} checked={selected.includes(platform)} onChange={({ target }) =>
           onChange(target.checked ? [...selected, platform] : selected.filter((item) => item !== platform))} />
         <span className="checkmark"><Check size={12} aria-hidden /></span>{platform}
       </label>
     )}</div>
+    {!selected.includes("기타") && <noscript><label>기타 선택 시 플랫폼 이름<input name="otherPlatform" maxLength={100} /></label></noscript>}
     {selected.includes("기타") && <label className="other-field">기타 플랫폼 이름<input name="otherPlatform" defaultValue={otherPlatform} maxLength={100} required /></label>}
   </fieldset>;
 }

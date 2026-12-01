@@ -1,13 +1,15 @@
 import Link from "next/link";
+import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { publishedNotice } from "@/lib/site-content";
+import { withHostData } from "@/lib/preview";
 import { seoulTime } from "@/lib/workspace";
 
 export const dynamic = "force-dynamic";
 
 export default async function NoticePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const notice = publishedNotice(id);
+  const notice = withHostData((await headers()).get("host"), () => publishedNotice(id));
   if (!notice) notFound();
   return <>
     <Link className="inline-link notice-back" href="/information/notices">공지사항 목록</Link>

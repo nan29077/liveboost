@@ -1,9 +1,11 @@
 import Image from "next/image";
 import Link from "next/link";
+import { headers } from "next/headers";
 import { Layers3, Radio, Ticket } from "lucide-react";
 import { clickTargetPerSlot, currentCatalog, number, won, type Plan } from "@/lib/catalog";
 import { catalogSettings } from "@/lib/catalog-store";
 import { productNavigation } from "@/lib/public-guide";
+import { withHostData } from "@/lib/preview";
 import { OfferCard } from "./offer-card";
 import { PublicHeader } from "./public-header";
 
@@ -51,13 +53,13 @@ function MonthlyPlans({ plans }: { plans: Plan[] }) {
       <span className="offer-icon blue"><Ticket size={22} aria-hidden /></span><h3>{plan.name}</h3>
       <p>{plan.description}</p><strong>{won(plan.price)} <small>/ 30일</small></strong>
       <ul><li>월 {plan.slots}개 슬롯</li><li>월 {number(plan.slots * clickTargetPerSlot)}회 광고 클릭 목표</li>{plan.benefits.map((benefit) => <li key={benefit}>{benefit}</li>)}</ul>
-      <Link className="button soft full" href={`/membership#plan-${plan.id}`} aria-label={`${plan.name} 셀러 센터에서 보기`}>셀러 센터에서 보기</Link>
+      <Link className="button soft full" href={`/membership#plan-${plan.id === "premium-plan" ? "premium" : plan.id}`} aria-label={`${plan.name} 셀러 센터에서 보기`}>셀러 센터에서 보기</Link>
     </article>)}</div>
   </section>;
 }
 
-export function ProductGuide({ page }: { page: ProductPage }) {
-  const settings = catalogSettings();
+export async function ProductGuide({ page }: { page: ProductPage }) {
+  const settings = withHostData((await headers()).get("host"), () => catalogSettings());
   const catalog = currentCatalog(settings);
   const { packages, plans } = catalog;
   const offers = currentCatalog(settings, true).offers.filter((offer) => offer.enabled || offer.consultation);

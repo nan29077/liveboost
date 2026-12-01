@@ -10,18 +10,18 @@ import { dateTime, fmt, krw } from "./ui";
 const metricEntries = Object.entries(adMetrics) as [keyof typeof adMetrics, string][];
 const modeLabels = { mock: "MOCK · 테스트용", manual: "MANUAL · 수동 집행", live: "LIVE API · 조회" };
 
-export function AdCampaignOperations({ campaignId, chargedAmount = 0, admin = false, onSettled }: {
-  campaignId: string; chargedAmount?: number; admin?: boolean; onSettled?: () => void;
+export function AdCampaignOperations({ campaignId, admin = false, onSettled }: {
+  campaignId: string; admin?: boolean; onSettled?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   return <details className="stack" onToggle={(event) => setOpen(event.currentTarget.open)}>
     <summary>{admin ? "집행 항목 · 연동 기록 · 최종 정산" : "신청서와 광고별 집행 성과"}</summary>
-    {open && <AdResult {...{ campaignId, chargedAmount, admin, onSettled }} />}
+    {open && <AdResult {...{ campaignId, admin, onSettled }} />}
   </details>;
 }
 
-function AdResult({ campaignId, chargedAmount, admin, onSettled }: {
-  campaignId: string; chargedAmount: number; admin: boolean; onSettled?: () => void;
+function AdResult({ campaignId, admin, onSettled }: {
+  campaignId: string; admin: boolean; onSettled?: () => void;
 }) {
   const [result, setResult] = useState<CampaignAdView | null>();
   const [busy, setBusy] = useState(false);
@@ -52,8 +52,11 @@ function AdResult({ campaignId, chargedAmount, admin, onSettled }: {
 
   if (result === undefined) return <p role={error ? "alert" : "status"}>{error || "집행 기록을 불러오는 중…"}</p>;
   if (result === null) return <p className="subtle">이전 양식으로 접수한 광고예요. 기본 진행 기록에서 확인할 수 있어요.</p>;
-  const processed = result.deliveries.filter(({ status }) => ["completed", "collecting", "stopped", "rejected", "cancelled", "settled"].includes(status)).length;
+  const processed = result.deliveries.filter(({ status }) => ["completed", "stopped", "rejected", "cancelled", "settled"].includes(status)).length;
   const total = result.deliveries.length;
+  const missingCosts = result.deliveries.some((row) => row.internal?.actualCost === null);
+  const captureLocked = result.admin?.awaitingCapture && !result.admin.captureAllowed;
+  const fixedCharge = result.admin?.settlementMode === "fixed" || !result.admin?.awaitingCapture;
   return <div className="campaign-details stack">
     <p className="subtle">접수 양식 버전 {result.version} · 집행 항목 {total}개 · 종료·반려·취소 {processed}개</p>
     {result.answers.length > 0 && <dl className="receipt">{result.answers.map(({ label, value }) => <div key={label}><dt>{label}</dt><dd style={{ overflowWrap: "anywhere" }}>{value}</dd></div>)}</dl>}
@@ -67,7 +70,7 @@ function AdResult({ campaignId, chargedAmount, admin, onSettled }: {
       <p className="small-note">구매, 순도달 및 실제 방송 시청자는 집행 항목별 리포트에서 확인해 주세요.</p>
     </>}
     {result.deliveries.map((delivery) => <section className="card panel stack" key={delivery.id}>
-      <div className="panel-head"><h3>{delivery.name}</h3><span className="status">{deliveryStatuses[delivery.status]}</span></div>
+      <div className="panel-head"><h3>{delivery.name}</h3><span className="status">{deliveryStatuses[delivery.status]}{result.settledAt && " · 정산 완료"}</span></div>
       {delivery.simulation && <p className="subtle">테스트 집행 기록</p>}
       {delivery.syncedAt && <p className="subtle">마지막 조회 {dateTime(delivery.syncedAt)}</p>}
       {delivery.history[0]?.status === "error" && <p className="form-error">연동 상태 확인이 필요해요.</p>}
@@ -101,9 +104,11 @@ function AdResult({ campaignId, chargedAmount, admin, onSettled }: {
         event.preventDefault();
         void update("settle", { charge: Number(new FormData(event.currentTarget).get("charge")) });
       }}>
+        {missingCosts && <p>항목별 확인 매입 비용을 입력하세요. 미집행 비용은 0원으로 기록하세요.</p>}
+        {captureLocked && <p>계약 및 광고비 차감 조건 확인 전에는 예치금의 유료 정산이 잠겨 있어요.</p>}
         <p>정산 방식 · {result.admin.settlementMode === "usage" ? "종료 후 집행분 확정" : "고정가"} · 현재 광고비 기준 {krw(result.admin.reserved)}</p>
-        <label>최종 차감액 (원)<input name="charge" type="number" min={0} max={chargedAmount} step={1} required defaultValue={result.admin.settlementMode === "fixed" ? chargedAmount : undefined} /></label>
-        <button className="button primary compact" type="submit" disabled={busy}>최종 정산 확정</button>
+        <label>최종 차감액 (원)<input name="charge" type="number" min={0} max={captureLocked ? 0 : result.admin.reserved} step={1} required readOnly={fixedCharge} defaultValue={fixedCharge ? result.admin.reserved : undefined} /></label>
+        <button className="button primary compact" type="submit" disabled={busy || missingCosts || (captureLocked && fixedCharge && result.admin.reserved > 0)}>최종 정산 확정</button>
       </form>}
     </>}
     {error && <p className="form-error" role="alert">{error}</p>}
@@ -160,15 +165,25 @@ function DeliveryControls({ delivery, busy, locked, update }: {
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
-    const metrics = Object.fromEntries(metricEntries.map(([key]) => [key, data.get(key) === "" ? null : Number(data.get(key))]));
+    const metrics = Object.fromEntries(metricEntries.flatMap(([key]) => {
+      const value = data.get(key) === "" ? null : Number(data.get(key));
+      return value === (delivery.metrics[key] ?? null) ? [] : [[key, value]];
+    }));
     void update("updateDelivery", { delivery: delivery.id, revision: delivery.updatedAt, status: data.get("status"),
-      reference: data.get("reference"), externalStatus: data.get("externalStatus"), note: data.get("note"),
+      reference: data.get("reference"), reportReference: data.get("reportReference"), externalStatus: data.get("externalStatus"), note: data.get("note"),
       message: data.get("message"),
       actualCost: data.get("actualCost") === "" ? null : Number(data.get("actualCost")), metrics });
   }
   return <div className="stack">
     <p className="subtle">{modeLabels[info.mode]} · {info.provider}{info.productCode && ` · 상품 ${info.productCode}`}
       {info.reference && ` · 외부 ID ${info.reference}`}{info.reportedCost !== null && ` · 조회 집계 비용 ${krw(info.reportedCost)}`}</p>
+    {locked && info.actualCost === null && <form className="stack" onSubmit={(event) => {
+      event.preventDefault();
+      void update("completeSettlementCost", { delivery: delivery.id, actualCost: Number(new FormData(event.currentTarget).get("cost")) });
+    }}>
+      <label>이전 정산의 누락 매입 비용 (원)<input type="number" name="cost" min={0} step={1} required /></label>
+      <button className="button soft compact" disabled={busy}>매입 비용 보완</button>
+    </form>}
     {!locked && <details><summary>집행 상태·검증된 성과 등록</summary>
       <form className="stack" onSubmit={save}>
         <div className="field-pair">
@@ -176,16 +191,18 @@ function DeliveryControls({ delivery, busy, locked, update }: {
             {[delivery.status, ...deliveryTransitions[delivery.status]].map((status) => <option key={status} value={status}>{deliveryStatuses[status]}</option>)}
           </select></label>
           <label>외부 광고 ID<input name="reference" maxLength={100} defaultValue={info.reference ?? ""} placeholder={info.mode === "live" ? "그룹 ID 또는 그룹 ID:라이브 캠페인 ID" : undefined} /></label>
+          {info.mode === "manual" && info.provider === "buzzvil" && <label>버즈빌 리포트 ID<input name="reportReference" maxLength={41} readOnly={!!delivery.syncedAt} defaultValue={info.reportReference ?? ""} placeholder="그룹 ID 또는 그룹 ID:라이브 캠페인 ID" /></label>}
           <label>외부 원본 상태 코드<input name="externalStatus" maxLength={64} defaultValue={info.externalStatus ?? ""} /></label>
           <label>확인 매입 비용 (원)<input name="actualCost" type="number" min={0} defaultValue={info.actualCost ?? ""} /></label>
-          {metricEntries.map(([key, label]) => <label key={key}>{label}<input type="number" name={key} min={0} defaultValue={delivery.metrics[key] ?? ""} /></label>)}
+          {metricEntries.map(([key, label]) => <label key={key}>{label}{info.reportMetricKeys.includes(key) && " · 리포트 조회값"}
+            <input type="number" name={key} min={0} readOnly={info.reportMetricKeys.includes(key)} defaultValue={delivery.metrics[key] ?? ""} /></label>)}
         </div>
         <label>내부 처리 메모<input name="note" maxLength={300} /></label>
         <label>신청자에게 보일 수정·반려 사유<input name="message" maxLength={300} /></label>
         <button className="button primary compact" disabled={busy}>집행 기록 저장</button>
       </form>
     </details>}
-    {!locked && info.mode === "live" && info.reference && <button type="button" className="button soft compact" disabled={busy}
+    {!locked && info.mode !== "mock" && info.reportReference && <button type="button" className="button soft compact" disabled={busy}
       onClick={() => void update("syncDelivery", { delivery: delivery.id })}>버즈빌 리포트 조회</button>}
   </div>;
 }

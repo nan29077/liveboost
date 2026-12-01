@@ -2,34 +2,34 @@
 
 import Link from "next/link";
 import { ChevronDown, Menu, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { productNavigation } from "@/lib/public-guide";
 import { Brand } from "./brand";
 
 export function PublicHeader({ current }: { current: string }) {
-  const [mobileOpen, setMobileOpen] = useState(false);
-  const [productsOpen, setProductsOpen] = useState(false);
   const header = useRef<HTMLElement>(null);
-  const menuToggle = useRef<HTMLButtonElement>(null);
-  const productToggle = useRef<HTMLButtonElement>(null);
+  const mobileMenu = useRef<HTMLDetailsElement>(null);
+  const products = useRef<HTMLDetailsElement>(null);
+  const menuToggle = useRef<HTMLElement>(null);
+  const productToggle = useRef<HTMLElement>(null);
 
-  function close() {
-    setMobileOpen(false);
-    setProductsOpen(false);
-  }
+  const close = useCallback(() => {
+    mobileMenu.current?.removeAttribute("open");
+    products.current?.removeAttribute("open");
+  }, []);
 
   useEffect(() => {
-    if (!mobileOpen && !productsOpen) return;
     function outside(event: PointerEvent) {
-      if (event.target instanceof Node && !header.current?.contains(event.target)) close();
+      if ((mobileMenu.current?.open || products.current?.open) &&
+          event.target instanceof Node && !header.current?.contains(event.target)) close();
     }
     function escape(event: KeyboardEvent) {
       if (event.key !== "Escape") return;
-      if (productsOpen) {
-        setProductsOpen(false);
+      if (products.current?.open) {
+        products.current.open = false;
         productToggle.current?.focus();
-      } else {
-        setMobileOpen(false);
+      } else if (mobileMenu.current?.open) {
+        mobileMenu.current.open = false;
         menuToggle.current?.focus();
       }
     }
@@ -39,22 +39,22 @@ export function PublicHeader({ current }: { current: string }) {
       document.removeEventListener("pointerdown", outside);
       document.removeEventListener("keydown", escape);
     };
-  }, [mobileOpen, productsOpen]);
+  }, [close]);
 
   return <header className="public-header" ref={header}>
     <div onClick={close} className="public-brand"><Brand href={current === "/" ? "#intro" : "/"} /></div>
-    <nav className={`public-navigation${mobileOpen ? " is-open" : ""}`} id="public-navigation" aria-label="서비스 메뉴">
+    <nav className="public-navigation" id="public-navigation" aria-label="서비스 메뉴">
       {current === "/" ? <a href="#intro" aria-current="page" onClick={close}>서비스 소개</a> : <Link href="/" onClick={close}>서비스 소개</Link>}
-      <div className="public-product-menu">
-        <button type="button" ref={productToggle} aria-expanded={productsOpen} aria-controls="public-products" data-current={current.startsWith("/products")} onClick={() => setProductsOpen(!productsOpen)}>
+      <details className="public-product-menu" ref={products} suppressHydrationWarning>
+        <summary ref={productToggle} aria-controls="public-products" data-current={current.startsWith("/products")}>
           광고 상품 <ChevronDown size={16} aria-hidden />
-        </button>
-        <ul id="public-products" className="public-submenu" hidden={!productsOpen} data-guide-menu>
+        </summary>
+        <ul id="public-products" className="public-submenu" data-guide-menu>
           {productNavigation.map(({ href, title, hint }) => <li key={href}>
             <Link href={href} aria-current={current === href ? "page" : undefined} onClick={close}><strong>{title}</strong><span>{hint}</span></Link>
           </li>)}
         </ul>
-      </div>
+      </details>
       <Link href="/guide/platforms" aria-current={current === "/guide/platforms" ? "page" : undefined} onClick={close}>방송 플랫폼</Link>
       <Link href="/calculator" onClick={close}>성과 계산기</Link>
       <Link href="/login" className="public-mobile-login" onClick={close}>셀러 로그인</Link>
@@ -62,9 +62,14 @@ export function PublicHeader({ current }: { current: string }) {
     <div className="public-account">
       <Link href="/login" className="public-desktop-login" onClick={close}>로그인</Link>
       <Link className="button primary compact" href="/signup" onClick={close}>셀러 가입</Link>
-      <button type="button" className="public-menu-toggle" ref={menuToggle} aria-label={mobileOpen ? "메뉴 닫기" : "메뉴 열기"} aria-controls="public-navigation" aria-expanded={mobileOpen} onClick={() => mobileOpen ? close() : setMobileOpen(true)}>
-        {mobileOpen ? <X size={24} aria-hidden /> : <Menu size={24} aria-hidden />}
-      </button>
+      <details className="public-menu-switch" ref={mobileMenu} suppressHydrationWarning onToggle={(event) => {
+        if (!event.currentTarget.open) products.current?.removeAttribute("open");
+      }}>
+        <summary className="public-menu-toggle" ref={menuToggle} aria-label="메뉴" aria-controls="public-navigation">
+          <Menu size={24} aria-hidden className="public-menu-open-icon" />
+          <X size={24} aria-hidden className="public-menu-close-icon" />
+        </summary>
+      </details>
     </div>
   </header>;
 }

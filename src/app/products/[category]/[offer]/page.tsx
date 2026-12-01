@@ -1,14 +1,16 @@
 import Link from "next/link";
+import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { GuidePage } from "@/components/product-guide";
 import { adProductGuide } from "@/lib/ad-products";
 import { currentCatalog, number, offerPrice } from "@/lib/catalog";
 import { catalogSettings } from "@/lib/catalog-store";
+import { withHostData } from "@/lib/preview";
 
 export default async function AdProductPage({ params }: { params: Promise<{ category: string; offer: string }> }) {
   const { category, offer: id } = await params;
   if (category !== "ads") notFound();
-  const catalog = currentCatalog(catalogSettings(), true);
+  const catalog = withHostData((await headers()).get("host"), () => currentCatalog(catalogSettings(), true));
   const offer = catalog.offers.find((item) => item.id === id);
   const guide = adProductGuide(id);
   if (!offer || !guide) notFound();

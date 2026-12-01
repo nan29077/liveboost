@@ -21,16 +21,18 @@
 .public-brand { justify-self: start; }
 .brand .brand-mark { display: block; background: transparent; border-radius: 0; }
 .public-navigation, .public-account { display: flex; align-items: center; gap: clamp(.8rem, 2.6vw, 2.5rem); }
-.public-navigation > a, .public-product-menu > button, .public-account > a:not(.button) {
+.public-navigation > a, .public-product-menu > summary, .public-account > a:not(.button) {
   color: #eaf0fc;
   font-size: .94rem;
   font-weight: 720;
   white-space: nowrap;
 }
-.public-navigation > a:hover, .public-navigation > a[aria-current], .public-product-menu > button:hover,
-.public-product-menu > button[data-current="true"], .public-account > a:not(.button):hover { color: #adc3ff; }
+.public-navigation > a:hover, .public-navigation > a[aria-current], .public-product-menu > summary:hover,
+.public-product-menu > summary[data-current="true"], .public-account > a:not(.button):hover { color: #adc3ff; }
 .public-product-menu { position: relative; min-width: 0; }
-.public-product-menu > button {
+.public-product-menu > summary, .public-menu-toggle { list-style: none; cursor: pointer; }
+.public-product-menu > summary::-webkit-details-marker, .public-menu-toggle::-webkit-details-marker { display: none; }
+.public-product-menu > summary {
   display: flex;
   gap: .3rem;
   align-items: center;
@@ -38,8 +40,8 @@
   padding: .65rem 0;
   background: transparent;
 }
-.public-product-menu > button svg { transition: rotate .18s ease; }
-.public-product-menu > button[aria-expanded="true"] svg { rotate: 180deg; }
+.public-product-menu > summary svg { transition: rotate .18s ease; }
+.public-product-menu[open] > summary svg { rotate: 180deg; }
 .public-submenu {
   position: absolute;
   inset: calc(100% + .7rem) auto auto 50%;
@@ -60,7 +62,9 @@
 .public-submenu strong { font-size: .94rem; }
 .public-submenu span { color: #c8d5ef; font-size: .83rem; white-space: nowrap; }
 .public-account { justify-content: flex-end; gap: .9rem; }
-.public-menu-toggle, .public-navigation > .public-mobile-login { display: none; }
+.public-menu-switch, .public-navigation > .public-mobile-login { display: none; }
+.public-menu-switch:not([open]) .public-menu-close-icon,
+.public-menu-switch[open] .public-menu-open-icon { display: none; }
 
 /* Five full-viewport guide panels */
 body:has(.landing) {
@@ -263,11 +267,12 @@ body:has(.landing) {
     border-radius: .95rem;
     box-shadow: 0 14px 36px #02071b58;
   }
-  .public-navigation.is-open { display: grid; align-items: stretch; }
-  .public-navigation > a, .public-product-menu > button { min-height: 44px; padding: .65rem; border-radius: .6rem; }
-  .public-navigation > a:hover, .public-product-menu > button:hover { background: #233a68; }
-  .public-product-menu > button { width: 100%; justify-content: space-between; }
+  .public-header:has(.public-menu-switch[open]) .public-navigation { display: grid; align-items: stretch; }
+  .public-navigation > a, .public-product-menu > summary { min-height: 44px; padding: .65rem; border-radius: .6rem; }
+  .public-navigation > a:hover, .public-product-menu > summary:hover { background: #233a68; }
+  .public-product-menu > summary { width: 100%; justify-content: space-between; }
   .public-submenu { position: static; translate: none; min-width: 0; margin: 0 .45rem .3rem; border: 0; background: #192949; box-shadow: none; }
+  .public-menu-switch { display: block; }
   .public-menu-toggle { display: grid; place-items: center; width: 42px; height: 42px; border: 1px solid #ffffff42; border-radius: 10px; background: #0a142a90; color: white; }
   .public-account .public-desktop-login { display: none; }
   .public-navigation > .public-mobile-login { display: block; }

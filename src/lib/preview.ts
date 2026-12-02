@@ -12,8 +12,13 @@ function previewOrigin(host: string | null) {
   if (process.env.NODE_ENV !== "development" || process.env.LIVEBOOST_TEST_TOOLS === "false" ||
       process.env.LIVEBOOST_PREVIEW_DEMO !== "true" || !configured || !URL.canParse(configured)) return null;
   const url = new URL(configured);
-  return url.protocol === "https:" && !url.username && !url.password && !url.hostname.includes("*") && url.host === host ? url.origin : null;
+  if (url.protocol !== "https:" || url.username || url.password || url.hostname.includes("*")) return null;
+  if (url.host === host) return url.origin;
+  // Cloudflare Quick Tunnel은 다시 켤 때마다 주소가 바뀌므로, 등록 주소가 Quick Tunnel이면 다른 Quick Tunnel 주소도 허용합니다.
+  return quickTunnelHost(url.host) && host && quickTunnelHost(host) ? `https://${host}` : null;
 }
+
+export const quickTunnelHost = (host: string) => /^[a-z0-9-]+\.trycloudflare\.com$/.test(host);
 
 export const previewHostEnabled = (host: string | null) => previewOrigin(host) !== null;
 export const usingPreviewData = () => previewScope.getStore() === true;

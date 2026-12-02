@@ -11,8 +11,8 @@ import { workspaceAction } from "./ui";
 import { Brand } from "./brand";
 
 
-export function AccountForm({ signup, next, testTools, agencySignup = false, previewOnly = false, authFailed = false, invite }: {
-  signup: boolean; next: string; testTools: boolean; agencySignup?: boolean; previewOnly?: boolean; authFailed?: boolean; invite?: { key: string; code: string; name: string };
+export function AccountForm({ signup, next, testTools, agencySignup = false, previewOnly = false, authFailed = false, testToolsBlockedHost = null, invite }: {
+  signup: boolean; next: string; testTools: boolean; testToolsBlockedHost?: string | null; agencySignup?: boolean; previewOnly?: boolean; authFailed?: boolean; invite?: { key: string; code: string; name: string };
 }) {
   const [selected, setSelected] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
@@ -91,6 +91,11 @@ export function AccountForm({ signup, next, testTools, agencySignup = false, pre
             <button type="submit" name="role" value="seller" className="demo-button seller" disabled={busy}>
               <Store size={24} aria-hidden /><span><b>라이브셀러</b><small>충전·광고 신청·성과</small></span></button>
           </form>
+        </section>}
+        {!signup && !testTools && testToolsBlockedHost && <section className="auth-demo" aria-labelledby="demo-blocked-title">
+          <div className="auth-demo-head"><FlaskConical size={18} aria-hidden /><strong id="demo-blocked-title">이 주소에서는 테스트 계정 로그인이 꺼져 있어요</strong></div>
+          <p>지금 접속한 주소({testToolsBlockedHost})가 등록된 미리보기 주소와 달라요. 내 PC에서는 http://127.0.0.1:3095 로 접속하거나,
+            터널 주소가 바뀌었다면 <code>.env.local</code>의 <code>LIVEBOOST_PREVIEW_URL</code>을 지금 주소로 바꾼 뒤 개발 서버를 다시 켜 주세요.</p>
         </section>}
       </div>
     </main>

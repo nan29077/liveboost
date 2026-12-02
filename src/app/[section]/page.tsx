@@ -23,8 +23,11 @@ export default async function SectionPage({
     const next = safeAccountNext(one(query.next));
     const preview = previewHostEnabled(host);
     if (preview && section !== "login") redirect(`/login${next ? `?next=${encodeURIComponent(next)}` : ""}`);
+    const testTools = testToolsEnabled() && (isLocalHost(host) || preview);
+    // 개발 서버인데 등록되지 않은 주소(예: 새로 바뀐 터널 주소)로 접속하면 테스트 버튼이 숨겨지므로 이유를 알려 줍니다.
+    const testToolsBlockedHost = section === "login" && !testTools && testToolsEnabled() && process.env.NODE_ENV === "development" ? host : null;
     return <AccountForm signup={section !== "login"} agencySignup={section === "agency-signup"} next={next} authFailed={query.authError === "1"}
-      testTools={testToolsEnabled() && (isLocalHost(host) || preview)} previewOnly={preview} />;
+      testTools={testTools} testToolsBlockedHost={testToolsBlockedHost} previewOnly={preview} />;
   }
   if (!sections.includes(section as Section)) notFound();
   const token = (await cookies()).get(cookieName)?.value;

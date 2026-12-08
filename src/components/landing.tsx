@@ -9,33 +9,33 @@ import { SiteFooter } from "./site-experience";
 
 const chapters = [
   {
-    id: "intro", nav: "서비스 소개", image: "hero", icon: Radio, label: "라이브커머스 셀러 전용 광고 플랫폼",
+    id: "intro", nav: "서비스 소개", image: "hero", icon: Radio, label: "라이브커머스 광고",
     lines: ["내 라이브에,", "쇼핑할 고객을."],
-    description: "다음 방송의 특가를 미리 알리고, 방송이 열리면 관심 고객을 판매 페이지로 연결하세요. 상품과 방송 일정에 맞는 광고를 고를 수 있어요.",
+    description: "방송 전에는 특가를 알리고, 방송 중에는 고객을 모으세요.",
     cta: "라이브셀러로 시작하기", href: "/signup", more: "맞춤 광고 상품 보기", moreHref: "/products",
   },
   {
-    id: "channels", nav: "방송 플랫폼", image: "channels", icon: Radio, label: "셀러의 방송 채널에 맞춘 광고",
+    id: "channels", nav: "방송 플랫폼", image: "channels", icon: Radio, label: "방송 채널",
     lines: ["방송은 내 채널에서,", "광고는 채널에 맞게."],
-    description: "그립, 클릭메이트, 네이버 쇼핑라이브, 유튜브 등에서 방송하시나요? 방송 주소나 쇼핑 페이지를 광고에 연결해 고객이 바로 찾아올 수 있게 하세요.",
+    description: "광고를 내 방송이나 상품 페이지로 연결하세요.",
     cta: "방송 플랫폼 확인하기", href: "/guide/platforms", more: "내 채널로 셀러 가입", moreHref: "/signup",
   },
   {
-    id: "products", nav: "광고 상품", image: "products", icon: Layers3, label: "방송 단계별 광고 상품",
+    id: "products", nav: "광고 상품", image: "products", icon: Layers3, label: "광고 상품",
     lines: ["예고부터 유입까지,", "방송에 맞는 광고."],
-    description: "특가 예고, 방송 당일 유입, 방송 후 구매 유도. 이번 회차에 필요한 개별 광고나 패키지를 선택하고, 정기 방송은 월정액 슬롯으로 준비하세요.",
+    description: "개별 광고, 패키지, 월정액 중에서 고르세요.",
     cta: "광고 상품 비교하기", href: "/products", more: "월정액 슬롯 보기", moreHref: "/products/membership",
   },
   {
-    id: "results", nav: "광고 성과", image: "performance", icon: BarChart3, label: "라이브셀러를 위한 예산·성과 관리",
+    id: "results", nav: "광고 성과", image: "performance", icon: BarChart3, label: "광고 성과",
     lines: ["광고 성과를 보고,", "다음 예산을 설계."],
-    description: "집행 전에는 객단가와 예산으로 손익분기 전환율을 계산하세요. 집행 후에는 광고 클릭, 상품 방문, 구매를 비교해 다음 방송에 투자할 금액을 정하세요.",
+    description: "예상 손익을 계산하고, 집행 후 클릭과 구매를 확인하세요.",
     cta: "라이브 광고 효과 계산하기", href: "/calculator", more: "셀러 센터 둘러보기", moreHref: "/dashboard",
   },
   {
-    id: "start", nav: "셀러 가입", image: "join", icon: CalendarDays, label: "라이브셀러의 첫 광고 신청",
+    id: "start", nav: "셀러 가입", image: "join", icon: CalendarDays, label: "첫 광고 신청",
     lines: ["다음 라이브에", "맞춤 광고를 더하세요."],
-    description: "라이브셀러로 가입한 뒤 방송 주소와 시작 시간을 등록하세요. 상품을 미리 알릴지, 방송 당일 고객을 모을지에 따라 광고를 선택할 수 있어요.",
+    description: "가입 후 방송 주소와 시작 시간을 등록하세요.",
     cta: "라이브셀러로 가입하기", href: "/signup", more: "이미 셀러라면 로그인", moreHref: "/login",
   },
 ];

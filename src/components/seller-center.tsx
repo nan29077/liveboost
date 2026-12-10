@@ -439,29 +439,31 @@ function Schedule({ workspace, update, busy, initialFilter, campaignId }: { work
 /* ---------------- 계산기 · 내 정보 ---------------- */
 
 function Calculator() {
-  const [adCost, setAdCost] = useState(99000);
-  const [clicks, setClicks] = useState(5000);
-  const [conversion, setConversion] = useState(0.3);
-  const [orderValue, setOrderValue] = useState(40000);
-  const [margin, setMargin] = useState(25);
-  const result = estimate(adCost, clicks, conversion, orderValue, margin);
-  const pct = (value: number | null) => value === null ? "—" : `${Number(value.toFixed(3)).toLocaleString("ko-KR")}%`;
+  // 입력 중인 글자(예: 빈 칸, "0.")를 그대로 보여 주기 위해 문자열로 보관하고, 계산할 때만 숫자로 바꿉니다.
+  const [inputs, setInputs] = useState({ adCost: "99000", clicks: "5000", conversion: "0.3", orderValue: "40000", margin: "25" });
+  const value = (key: keyof typeof inputs, max: number) => {
+    const parsed = Number(inputs[key]);
+    return Number.isFinite(parsed) ? Math.min(max, Math.max(0, parsed)) : 0;
+  };
+  const result = estimate(value("adCost", 1000000000), value("clicks", 100000000), value("conversion", 100), value("orderValue", 100000000), value("margin", 100));
+  const pct = (value: number | null, digits = 3) => value === null ? "—" : `${Number(value.toFixed(digits)).toLocaleString("ko-KR")}%`;
   const fields = [
-    ["광고비 (원)", adCost, setAdCost, 1, 1000000000],
-    ["예상 광고 클릭 (회)", clicks, setClicks, 1, 100000000],
-    ["가정 구매 전환율 (%)", conversion, setConversion, 0.01, 100],
-    ["평균 주문 금액 (원)", orderValue, setOrderValue, 1, 100000000],
-    ["광고비 차감 전 공헌이익률 (%)", margin, setMargin, 0.1, 100],
+    ["광고비 (원)", "adCost", 1, 1000000000],
+    ["예상 광고 클릭 (회)", "clicks", 1, 100000000],
+    ["가정 구매 전환율 (%)", "conversion", 0.01, 100],
+    ["평균 주문 금액 (원)", "orderValue", 1, 100000000],
+    ["광고비 차감 전 공헌이익률 (%)", "margin", 0.1, 100],
   ] as const;
   return <>
     <Heading title="광고 효율 계산기" description="광고비와 판매 조건을 바꿔 예상 손익을 비교해 보세요. 결과는 입력값 기반 추정치예요." />
     <div className="form-columns calculator-layout">
-      <div className="card form-card stack"><h2>광고와 판매 조건</h2>{fields.map(([label, value, set, step, max]) =>
-        <label key={label}>{label}<input type="number" inputMode="decimal" min={0} max={max} step={step} value={value} onChange={(event) => set(Math.min(max, Math.max(0, Number(event.target.value))))} /></label>)}</div>
+      <div className="card form-card stack"><h2>광고와 판매 조건</h2>{fields.map(([label, key, step, max]) =>
+        <label key={label}>{label}<input type="number" inputMode="decimal" min={0} max={max} step={step} value={inputs[key]}
+          onChange={(event) => setInputs((current) => ({ ...current, [key]: event.target.value }))} /></label>)}</div>
       <div className="card form-card calc-result"><BarChart3 size={26} aria-hidden /><h2>예상 결과</h2>
         <dl>{[
           ["예상 구매", `${number(result.orders)}건`], ["예상 구매 매출", won(result.revenue)],
-          ["예상 광고비 대비 매출 (ROAS)", pct(result.roas)], ["예상 구매 1건당 광고비", result.acquisitionCost === null ? "—" : won(result.acquisitionCost)],
+          ["예상 광고비 대비 매출 (ROAS)", pct(result.roas, 1)], ["예상 구매 1건당 광고비", result.acquisitionCost === null ? "—" : won(result.acquisitionCost)],
           ["손익분기 구매 전환율", pct(result.breakEven)], ["광고비 차감 후 공헌이익", won(result.contribution)],
         ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
       </div>

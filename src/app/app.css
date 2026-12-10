@@ -166,7 +166,7 @@
 .status.led-refund, .status.led-adjust_debit { color: #992741; background: #fff0f2; }
 .memo { padding: .6rem .75rem; border-radius: 10px; background: #fff7e8; color: #7a4d00; font-size: .88rem; }
 .plain-steps { margin: 0; padding-left: 1.2rem; display: grid; gap: .35rem; font-size: .9rem; color: var(--muted); }
-.scroll-x { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+.scroll-x { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; min-width: 0; max-width: 100%; }
 .scroll-x button { flex: none; }
 
 /* 로그인 테스트 계정 */

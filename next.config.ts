@@ -12,6 +12,18 @@ const config: NextConfig = {
   allowedDevOrigins: previewHost ? (previewHost.endsWith(".trycloudflare.com") ? [previewHost, "*.trycloudflare.com"] : [previewHost]) : [],
   // 카카오톡 등 링크 수집기가 첫 HTML의 head에서 공유 정보를 읽을 수 있게 합니다.
   htmlLimitedBots: /.*/,
+  // 다른 사이트가 화면을 몰래 감싸거나(클릭재킹) 파일 형식을 속이는 것을 막는 기본 보안 헤더입니다.
+  async headers() {
+    return [{
+      source: "/:path*",
+      headers: [
+        { key: "X-Frame-Options", value: "DENY" },
+        { key: "X-Content-Type-Options", value: "nosniff" },
+        { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+        { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
+      ],
+    }];
+  },
 };
 
 export default config;

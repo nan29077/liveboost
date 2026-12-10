@@ -145,6 +145,11 @@ async function verify(app, dataDir) {
   assert.equal((await secondSession.workspace()).user, null);
   await secondSession.workspace(auth(sellerEmail, sellerPassword), 401);
   await secondSession.workspace(auth(sellerEmail, newPassword));
+  // 같은 이메일로 5번 틀리면 올바른 비밀번호도 잠시 막힌다.
+  const attacker = client(app.base);
+  for (let attempt = 0; attempt < 5; attempt += 1) await attacker.workspace(auth("other@example.test", "틀린 비밀번호 입력값"), 401);
+  await attacker.workspace(auth("other@example.test", sellerPassword), 429);
+  await attacker.workspace(auth("other-unknown@example.test", sellerPassword), 401);
   const adminHome = await admin.workspace(auth(adminEmail, adminPassword));
   assert.equal(adminHome.user.role, "admin");
   assert.equal(adminHome.user.demo, false);

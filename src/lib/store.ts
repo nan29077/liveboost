@@ -360,15 +360,46 @@ async function passwordMatches(password: string, salt: string, hash: string) {
   return stored.length === candidate.length && timingSafeEqual(candidate, stored);
 }
 
+// 로그인 시도 제한: 같은 이메일로 15분 안에 5번 틀리면 15분 동안 로그인을 막는다(무차별 대입 방지).
+const loginWindowMs = 15 * 60 * 1000;
+const loginMaxFailures = 5;
+const loginScope = globalThis as typeof globalThis & { liveboostLoginFailures?: Map<string, { count: number; firstAt: number; lockedUntil: number }> };
+const loginFailures = loginScope.liveboostLoginFailures ??= new Map();
+
+function assertLoginAllowed(email: string) {
+  const now = Date.now();
+  for (const [key, entry] of loginFailures) if (entry.lockedUntil <= now && entry.firstAt + loginWindowMs <= now) loginFailures.delete(key);
+  const entry = loginFailures.get(email);
+  if (entry && entry.lockedUntil > now) {
+    const minutes = Math.ceil((entry.lockedUntil - now) / 60000);
+    throw new WorkspaceError(`로그인 시도가 너무 많아요. ${minutes}분 뒤에 다시 시도해 주세요.`, 429);
+  }
+}
+
+function recordLoginFailure(email: string) {
+  const now = Date.now();
+  const entry = loginFailures.get(email);
+  const current = entry && entry.firstAt + loginWindowMs > now ? entry : { count: 0, firstAt: now, lockedUntil: 0 };
+  current.count += 1;
+  if (current.count >= loginMaxFailures) current.lockedUntil = now + loginWindowMs;
+  loginFailures.set(email, current);
+}
+
 export async function authenticateAccount(input: Input) {
   const email = emailFrom(input);
   const password = passwordFrom(input);
+  assertLoginAllowed(email);
   const admin = configuredAdmin();
-  if (admin?.account.email === email && await passwordMatches(password, admin.salt, admin.passwordHash)) return admin.account;
+  if (admin?.account.email === email && await passwordMatches(password, admin.salt, admin.passwordHash)) {
+    loginFailures.delete(email);
+    return admin.account;
+  }
   const row = db().prepare("SELECT * FROM sellers WHERE email = ?").get(email);
   if (!(await passwordMatches(password, String(row?.salt || "liveboost-local-unknown-account"), String(row?.passwordHash ?? ""))) || !row) {
+    recordLoginFailure(email);
     throw new WorkspaceError("이메일 또는 비밀번호를 확인해 주세요.", 401);
   }
+  loginFailures.delete(email);
   if (row.suspendedAt) throw new WorkspaceError("계정 이용이 제한되어 있어요. 고객지원에 문의해 주세요.", 403);
   // 비밀번호 확인 중 제한되거나 비밀번호가 바뀐 계정에는 세션을 발급하지 않는다.
   if (!db().prepare("SELECT id FROM sellers WHERE id=? AND passwordHash=? AND suspendedAt IS NULL").get(String(row.id), String(row.passwordHash))) {

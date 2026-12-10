@@ -193,7 +193,7 @@ export function AgencyCenter({ tab, siteUrl, amount, offer, campaignId }: { tab:
   const agency = workspace.agency;
   const active = workspace.campaigns.filter(({ status }) => ["requested", "approved", "scheduled", "live"].includes(status)).length;
   const latest = workspace.campaigns.slice(0, 5);
-  return <AppShell area="에이전시 센터" current={current} groups={user ? groups : []}
+  return <AppShell area="에이전시" current={current} groups={user ? groups : []}
     user={user && { ...user, roleLabel: "에이전시", profileHref: "/agency/profile" }}
     headerExtra={user && <Link href="/agency/wallet" className="balance-chip"><Wallet size={16} aria-hidden />{krw(workspace.wallet?.balance ?? 0)}</Link>}
     busy={busy} onSignOut={async () => { if (await update({ action: "signOut" }, { quiet: true })) router.push("/"); }}>

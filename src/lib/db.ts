@@ -219,6 +219,11 @@ const migrations: string[] = [
       ELSE json_remove(metrics,'$.clicks','$.impressions') END
     WHERE syncedAt IS NOT NULL AND reportReference IS NOT NULL AND syncedAt=updatedAt;
   `,
+  // 10: 로그인 세션 값을 해시로만 저장. 이전에 원문으로 저장된 세션은 지우고 다시 로그인하게 한다.
+  `
+  DELETE FROM sessions;
+  CREATE INDEX IF NOT EXISTS session_account ON sessions(accountId);
+  `,
 ];
 
 export function db() {

@@ -103,7 +103,7 @@ function client(base) {
   function media(pathname, init = {}) {
     return fetch(base + pathname, { ...init, headers: { ...(cookie ? { cookie } : {}), ...init.headers } });
   }
-  return { request, media, workspace: (input, expected) => request(workspace, input, expected), service: (input, expected) => request(service, input, expected) };
+  return { request, media, session: () => cookie.slice(cookie.indexOf("=") + 1), workspace: (input, expected) => request(workspace, input, expected), service: (input, expected) => request(service, input, expected) };
 }
 
 const at = (days = 1) => new Date(Date.now() + days * 86400000 + 9 * 3600000).toISOString().slice(0, 16);
@@ -249,6 +249,9 @@ async function verify(app, dataDir) {
   await seller.workspace({ action: "requestRefund", paymentId: card.payment.id, reason: "검증용 환불 요청" });
   const sql = new DatabaseSync(join(dataDir, "liveboost.sqlite"));
   try {
+    // DB에는 로그인 쿠키 원문이 아니라 해시만 저장돼야 한다.
+    assert.ok(seller.session().length >= 40);
+    assert.equal(Number(sql.prepare("SELECT COUNT(*) AS total FROM sessions WHERE token=?").get(seller.session()).total), 0);
     sql.exec("PRAGMA busy_timeout=3000; BEGIN IMMEDIATE");
     const insert = sql.prepare(`INSERT INTO payments(id,ownerId,orderId,orderName,amount,method,provider,status,requestedAt,updatedAt)
       VALUES(?,?,?,?,10000,'card','mock','failed',?,?)`);

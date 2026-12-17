@@ -57,6 +57,11 @@ function ensureDemoAgency() {
   });
 }
 
+// 세션 값은 쿠키에만 원문으로 두고 DB에는 해시만 저장한다(DB 파일이 유출돼도 로그인 상태를 가로챌 수 없게).
+function sessionKey(token?: string) {
+  return token ? createHash("sha256").update(`liveboost-session:${token}`).digest("hex") : "";
+}
+
 export function signIn(accountId: string, previous?: string) {
   return transaction(() => {
     if (!accountId.startsWith("admin:") && accountId !== demoAdmin.id &&
@@ -64,16 +69,16 @@ export function signIn(accountId: string, previous?: string) {
       throw new WorkspaceError("계정 이용이 제한되어 있어요. 고객지원에 문의해 주세요.", 403);
     }
     const now = new Date();
-    const token = randomUUID();
+    const token = randomBytes(32).toString("base64url");
     const expiresAt = new Date(now.getTime() + 8 * 60 * 60 * 1000);
-    db().prepare("DELETE FROM sessions WHERE expiresAt <= ? OR token = ?").run(now.toISOString(), previous ?? "");
-    db().prepare("INSERT INTO sessions VALUES (?, ?, ?)").run(token, accountId, expiresAt.toISOString());
+    db().prepare("DELETE FROM sessions WHERE expiresAt <= ? OR token = ?").run(now.toISOString(), sessionKey(previous));
+    db().prepare("INSERT INTO sessions VALUES (?, ?, ?)").run(sessionKey(token), accountId, expiresAt.toISOString());
     return { token, expiresAt };
   });
 }
 
 export function signOut(token?: string) {
-  if (token) db().prepare("DELETE FROM sessions WHERE token = ?").run(token);
+  if (token) db().prepare("DELETE FROM sessions WHERE token = ?").run(sessionKey(token));
 }
 
 function sellerFromRow(row: Record<string, unknown>): Account {
@@ -97,11 +102,11 @@ export function demoAccount(role: Role): Account {
 }
 
 export function sessionAccount(token?: string): Account | null {
-  if (!token) return null;
-  const session = db().prepare("SELECT accountId FROM sessions WHERE token = ? AND expiresAt > ?").get(token, nowIso());
+  if (!token || token.length > 200) return null;
+  const session = db().prepare("SELECT accountId FROM sessions WHERE token = ? AND expiresAt > ?").get(sessionKey(token), nowIso());
   if (!session) return null;
   if (session.accountId === demoAdmin.id) return testToolsEnabled() ? demoAdmin : null;
-  if ((session.accountId === demoSellerId || session.accountId === demoAgencyId) && !testToolsEnabled()) return null;
+  if ([demoSellerId, demoAgencyId, demoAgencySellerId].includes(String(session.accountId)) && !testToolsEnabled()) return null;
   if (String(session.accountId).startsWith("admin:")) {
     const configured = configuredAdmin()?.account;
     return configured?.id === session.accountId ? configured : null;
@@ -424,9 +429,9 @@ export async function changeSellerPassword(account: Account, input: Input, token
   transaction(() => {
     const changed = db().prepare(`UPDATE sellers SET salt=?,passwordHash=? WHERE id=? AND passwordHash=? AND suspendedAt IS NULL
       AND EXISTS (SELECT 1 FROM sessions WHERE token=? AND accountId=? AND expiresAt>?)`)
-      .run(salt, hash, account.id, String(row.passwordHash), token ?? "", account.id, nowIso());
+      .run(salt, hash, account.id, String(row.passwordHash), sessionKey(token), account.id, nowIso());
     if (!changed.changes) throw new WorkspaceError("계정 정보가 변경됐어요. 다시 로그인해 주세요.", 409);
-    db().prepare("DELETE FROM sessions WHERE accountId=? AND token<>?").run(account.id, token ?? "");
+    db().prepare("DELETE FROM sessions WHERE accountId=? AND token<>?").run(account.id, sessionKey(token));
   });
 }
 

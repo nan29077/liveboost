@@ -18,7 +18,7 @@ export default async function AdProductPage({ params }: { params: Promise<{ cate
   return <GuidePage path="/products/ads" label={offer.label} title={offer.name} description={offer.description} image={guide.image}>
     <section className="guide-section">
       <div className="card panel stack">
-        <h2>광고 형식과 집행 조건</h2>
+        <h2>내 방송에 적용할 광고와 집행 조건</h2>
         <dl className="receipt">
           <div><dt>광고 목표</dt><dd>{offer.outcome}</dd></div>
           <div><dt>노출 형식</dt><dd>{guide.format}</dd></div>
@@ -30,7 +30,7 @@ export default async function AdProductPage({ params }: { params: Promise<{ cate
         </dl>
         <p>노출 예시는 가상의 집행 구성입니다. 성과는 확인된 지표가 수집되면 표시되며, 방문·구매·매출을 보장하지 않습니다.</p>
         <p className="guide-note">{guide.condition}</p>
-        <p>신청서 작성 → 소재·집행 조건 검수 → 광고 예약 → 집행 → 성과 확인</p>
+        <p>방송 일정과 광고 소재를 제출하면 운영팀이 집행 조건을 검토해요. 이후 광고를 예약하고, 집행 결과를 셀러 센터에서 확인할 수 있어요.</p>
         <div className="button-row">
           {offer.enabled ? <Link href={`/apply/${offer.id}`} className="button primary">{offer.price === null ? "광고 견적 신청" : "광고 신청하기"}</Link>
             : <button type="button" className="button primary" {...{ commandfor: "liveboost-inquiry", command: "show-modal" }}>집행 상담하기</button>}

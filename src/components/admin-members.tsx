@@ -20,7 +20,7 @@ export function Agencies({ agencies }: { agencies: AgencySummary[] }) {
   const [query, setQuery] = useState("");
   const visible = agencies.filter(({ name, email, code }) => `${name} ${email} ${code}`.toLowerCase().includes(query.trim().toLowerCase()));
   return <>
-    <Heading title="에이전시 관리" description="소속 셀러, 광고 집행 현황, 에이전시 충전금과 수수료를 확인하세요." />
+    <Heading title="에이전시 관리" description="에이전시가 지원하는 셀러와 방송 광고 집행 현황을 확인하고 충전금과 수수료를 관리하세요." />
     <MemberTabs agency />
     <div className="toolbar"><span>전체 {agencies.length}개</span>
       <label className="search-box"><span className="sr-only">에이전시 검색</span><input type="search" placeholder="이름·이메일·코드 검색" value={query} onChange={(event) => setQuery(event.target.value)} /></label>

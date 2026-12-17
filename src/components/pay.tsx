@@ -33,7 +33,7 @@ export function MockCheckout({ token }: { token: string }) {
   return <div className="pay-screen">
     <div className="pay-window">
       <div className="pay-ribbon">TEST · 모의 결제창 · 실제 결제되지 않아요</div>
-      <div className="pay-head"><span className="pay-logo">MockPG</span><span>안전결제</span></div>
+      <div className="pay-head"><span className="pay-logo">MockPG</span><span>방송 광고비 충전</span></div>
       {error ? <div className="pay-body stack"><p className="form-error">{error}</p><Link className="button soft full" href="/wallet">충전 화면으로</Link></div>
         : !info ? <div className="pay-body center"><Loader2 className="spin" aria-hidden />불러오는 중…</div>
         : <div className="pay-body stack">
@@ -77,12 +77,12 @@ export function PayResult({ kind, params }: { kind: "success" | "fail"; params: 
   return <div className="pay-screen light">
     <div className="pay-window result">
       <div className="pay-brand"><Brand /></div>
-      {state.status === "loading" && <div className="pay-body center"><Loader2 className="spin" size={36} aria-hidden /><h1>결제를 승인하고 있어요</h1><p className="subtle">창을 닫지 말고 잠시만 기다려 주세요.</p></div>}
-      {state.status === "paid" && <div className="pay-body center"><CheckCircle2 size={44} className="ok" aria-hidden /><h1>{krw(amount)} 충전 완료</h1><p className="subtle">충전금으로 바로 광고를 신청할 수 있어요.</p>
+      {state.status === "loading" && <div className="pay-body center"><Loader2 className="spin" size={36} aria-hidden /><h1>광고비 충전 결제를 확인 중이에요</h1><p className="subtle">창을 닫지 말고 잠시만 기다려 주세요.</p></div>}
+      {state.status === "paid" && <div className="pay-body center"><CheckCircle2 size={44} className="ok" aria-hidden /><h1>{krw(amount)} 충전 완료</h1><p className="subtle">충전한 예산으로 이번 라이브 방송의 광고를 신청할 수 있어요.</p>
         <div className="button-row center"><Link className="button primary" href="/apply">광고 신청하기</Link><Link className="button soft" href="/wallet">충전금 확인</Link></div></div>}
-      {state.status === "waiting_deposit" && <div className="pay-body center"><Landmark size={44} className="ok" aria-hidden /><h1>가상계좌가 발급되었어요</h1><p className="subtle">입금이 확인되면 충전금이 자동으로 적립돼요. 계좌번호는 결제 내역에서 확인할 수 있어요.</p>
+      {state.status === "waiting_deposit" && <div className="pay-body center"><Landmark size={44} className="ok" aria-hidden /><h1>가상계좌가 발급되었어요</h1><p className="subtle">결제 내역에서 계좌번호를 확인하세요. 입금이 확인되면 방송 광고에 쓸 충전금이 자동으로 적립돼요.</p>
         <div className="button-row center"><Link className="button primary" href="/wallet#history">결제 내역 보기</Link></div></div>}
-      {state.status === "failed" && <div className="pay-body center"><XCircle size={44} className="bad" aria-hidden /><h1>결제가 완료되지 않았어요</h1><p className="subtle">{state.message || "다시 시도해 주세요."}</p>
+      {state.status === "failed" && <div className="pay-body center"><XCircle size={44} className="bad" aria-hidden /><h1>광고비 충전 결제가 완료되지 않았어요</h1><p className="subtle">{state.message || "충전금 화면에서 결제를 다시 시도해 주세요."}</p>
         <div className="button-row center"><Link className="button primary" href="/wallet">다시 충전하기</Link><Link className="button soft" href="/dashboard">대시보드</Link></div></div>}
     </div>
   </div>;

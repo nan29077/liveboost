@@ -52,7 +52,7 @@ export function WebsiteSettings() {
 
   const editing = data?.notices.find((item) => item.id === editingId);
   return <>
-    <Heading title="사이트 정보 관리" description="하단에 표시할 사업자 정보와 공개 문서를 관리하세요." />
+    <Heading title="사이트 정보 관리" description="라이브셀러가 광고 서비스를 이용할 때 참고할 사업자 정보, 약관과 공지를 관리하세요." />
     <div className="segmented" aria-label="사이트 관리 메뉴">
       {([["business","사업자 정보"],["documents","약관 · 개인정보"],["notices","공지사항"]] as const).map(([key,label]) =>
         <button key={key} type="button" aria-pressed={tab === key} onClick={() => { setTab(key); setFeedback(initialFeedback); }}>{label}</button>)}
@@ -151,7 +151,7 @@ export function InquiryAdmin() {
     (category === "all" || row.category === category) &&
     [row.title, row.name, row.email, row.id, `lb-${row.id.slice(0,8)}`].some((value) => value?.toLowerCase().includes(text)));
   return <>
-    <Heading title="문의 관리" description="셀러와 비회원의 문의를 확인하고 답변 또는 내부 메모를 남기세요.">
+    <Heading title="문의 관리" description="셀러와 비회원이 남긴 광고 신청, 집행, 결제 문의를 확인하고 답변하세요. 운영팀에 공유할 내용은 내부 메모로 남길 수 있어요.">
       <button type="button" className="button soft" disabled={busy} onClick={async () => {
         setBusy(true);
         setFeedback(initialFeedback);

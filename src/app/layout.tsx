@@ -8,8 +8,8 @@ import "./public.css";
 import "./service.css";
 import "./theme.css";
 
-const description = "라이브커머스 셀러 전용 광고 플랫폼. 방송 예고부터 방송 당일 시청자 유입까지, 내 방송 일정과 판매 목표에 맞는 광고를 찾아보세요.";
-const shareTitle = "라이브부스트 | 내 라이브에, 쇼핑할 고객을";
+const description = "라이브부스트는 라이브커머스 셀러의 광고 집행을 돕습니다. 방송 예고, 당일 유입, 구매 유도까지 방송 일정에 맞춰 광고를 신청하고 성과를 확인하세요.";
+const shareTitle = "라이브부스트 | 라이브커머스 셀러의 방송 광고";
 
 export async function generateMetadata(): Promise<Metadata> {
   const host = (await headers()).get("host");

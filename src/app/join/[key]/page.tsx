@@ -5,7 +5,7 @@ import { shareCard } from "@/lib/share-metadata";
 import { agencyInvitation, testToolsEnabled } from "@/lib/store";
 import { previewHostEnabled } from "@/lib/preview";
 
-const description = "초대한 에이전시의 소속 셀러로 가입하고 방송 광고를 함께 준비하세요.";
+const description = "초대한 에이전시의 소속 셀러로 가입하고, 방송 일정에 맞춰 광고를 준비하고 집행 결과를 확인하세요.";
 
 export const dynamic = "force-dynamic";
 export const metadata = {

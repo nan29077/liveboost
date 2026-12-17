@@ -27,7 +27,7 @@ export function SellerProfile({ user, busy, update }: { user: NonNullable<Worksp
   }
 
   return <>
-    <Heading title="내 정보" description={agency ? "에이전시 이름, 프로필 캐릭터와 비밀번호를 관리하세요." : "셀러 이름, 프로필 캐릭터, 방송 플랫폼과 비밀번호를 관리하세요."}>
+    <Heading title="내 정보" description={agency ? "셀러 광고를 운영하는 에이전시의 프로필과 비밀번호를 관리하세요." : "광고를 신청할 때 사용할 셀러 정보와 방송 플랫폼을 관리하세요."}>
       {!agency && <Link className="button soft" href="/channels">내 방송 채널 관리</Link>}
     </Heading>
     <div className="dash-grid">
@@ -88,7 +88,7 @@ export function SellerChannels({ channels, busy, update }: { channels: Channel[]
   const [removing, setRemoving] = useState<string | null>(null);
   const channel = channels.find(({ id }) => id === editing);
   return <>
-    <Heading title="방송 채널" description="자주 쓰는 채널을 저장하고 광고 신청에서 방송 플랫폼과 주소를 불러오세요.">
+    <Heading title="방송 채널" description="광고에서 고객을 안내할 채널을 저장하세요. 방송을 홍보할 때 저장한 플랫폼과 주소를 불러올 수 있어요.">
       <button className="button primary" onClick={() => setEditing("new")}>채널 등록</button>
     </Heading>
     <div className="stack">

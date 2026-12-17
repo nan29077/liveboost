@@ -10,31 +10,31 @@ import { SiteFooter } from "./site-experience";
 const chapters = [
   {
     id: "intro", nav: "서비스 소개", image: "hero", icon: Radio, label: "라이브커머스 광고",
-    lines: ["내 라이브에,", "쇼핑할 고객을."],
+    lines: ["내 라이브 방송을", "관심 고객에게."],
     description: "방송 전에는 특가를 알리고, 방송 중에는 고객을 모으세요.",
-    cta: "라이브셀러로 시작하기", href: "/signup", more: "맞춤 광고 상품 보기", moreHref: "/products",
+    cta: "라이브셀러로 시작하기", href: "/signup", more: "광고 상품 비교하기", moreHref: "/products",
   },
   {
     id: "channels", nav: "방송 플랫폼", image: "channels", icon: Radio, label: "방송 채널",
-    lines: ["방송은 내 채널에서,", "광고는 채널에 맞게."],
+    lines: ["지금 쓰는 채널로", "방송을 홍보하세요."],
     description: "광고를 내 방송이나 상품 페이지로 연결하세요.",
     cta: "방송 플랫폼 확인하기", href: "/guide/platforms", more: "내 채널로 셀러 가입", moreHref: "/signup",
   },
   {
     id: "products", nav: "광고 상품", image: "products", icon: Layers3, label: "광고 상품",
-    lines: ["예고부터 유입까지,", "방송에 맞는 광고."],
+    lines: ["방송 일정에 맞춰", "필요한 광고를."],
     description: "개별 광고, 패키지, 월정액 중에서 고르세요.",
     cta: "광고 상품 비교하기", href: "/products", more: "월정액 슬롯 보기", moreHref: "/products/membership",
   },
   {
     id: "results", nav: "광고 성과", image: "performance", icon: BarChart3, label: "광고 성과",
-    lines: ["광고 성과를 보고,", "다음 예산을 설계."],
+    lines: ["광고 성과를 보고", "다음 방송을 준비해요."],
     description: "예상 손익을 계산하고, 집행 후 클릭과 구매를 확인하세요.",
     cta: "라이브 광고 효과 계산하기", href: "/calculator", more: "셀러 센터 둘러보기", moreHref: "/dashboard",
   },
   {
     id: "start", nav: "셀러 가입", image: "join", icon: CalendarDays, label: "첫 광고 신청",
-    lines: ["다음 라이브에", "맞춤 광고를 더하세요."],
+    lines: ["다가오는 라이브를", "광고로 알려 보세요."],
     description: "가입 후 방송 주소와 시작 시간을 등록하세요.",
     cta: "라이브셀러로 가입하기", href: "/signup", more: "이미 셀러라면 로그인", moreHref: "/login",
   },
@@ -186,12 +186,13 @@ export function Landing() {
     <main className="landing-pages" ref={viewport}>
       {chapters.map((chapter, index) => {
         const Heading = index === 0 ? "h1" : "h2";
+        const [firstLine, secondLine] = chapter.lines;
         return <section id={chapter.id} key={chapter.id} data-chapter={chapter.image} className="chapter" aria-labelledby={`title-${chapter.id}`}>
           <ChapterArtwork image={chapter.image} first={index === 0} />
           <div className="chapter-inner">
             <div className="chapter-copy">
               <span className="chapter-label"><chapter.icon size={16} aria-hidden />{chapter.label}</span>
-              <Heading id={`title-${chapter.id}`}>{chapter.lines.map((line) => <span key={line}>{line}</span>)}</Heading>
+              <Heading id={`title-${chapter.id}`}><span>{firstLine}</span>{" "}<span>{secondLine}</span></Heading>
               <p>{chapter.description}</p>
               <div className="chapter-actions">
                 <Link className="button primary" href={chapter.href}>{chapter.cta}</Link>

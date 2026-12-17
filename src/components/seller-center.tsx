@@ -43,8 +43,9 @@ function sellerNav(workspace: Workspace): NavGroup[] {
   ];
 }
 
-function SignInCard({ next, title = "라이브셀러 계정으로 계속하세요" }: { next: string; title?: string }) {
-  return <Empty icon={Radio} title={title}>
+function SignInCard({ next }: { next: string }) {
+  return <Empty icon={Radio} title="라이브셀러로 방송 광고를 시작하세요">
+    <p>가입하거나 로그인하면 방송 광고를 신청하고 집행 상태와 성과를 확인할 수 있어요.</p>
     <div className="button-row"><Link className="button primary" href={`/signup?next=${encodeURIComponent(next)}`}>라이브셀러로 가입하기</Link><Link className="button soft" href={`/login?next=${encodeURIComponent(next)}`}>로그인</Link></div>
   </Empty>;
 }
@@ -89,7 +90,7 @@ function Dashboard({ workspace }: { workspace: Workspace }) {
   const recommended = [...catalog.offers, ...catalog.packages].filter(({ id }) => ["live", "alert", "growth"].includes(id));
 
   return <>
-    <Heading title={`${user!.name}님, 안녕하세요`} description="충전금으로 방송 광고를 신청하고 성과를 한눈에 확인하세요.">
+    <Heading title={`${user!.name}님의 방송 광고`} description={affiliated ? "에이전시가 신청한 방송 광고의 일정과 집행 성과를 확인하세요." : "다가오는 방송 광고를 신청하고, 예정된 집행과 확인된 성과를 한곳에서 보세요."}>
       {affiliated ? <Link href="/schedule" className="button primary">내 광고 보기</Link> : <>
         <Link href="/wallet" className="button soft"><CreditCard size={18} aria-hidden />충전하기</Link>
         <Link href="/apply" className="button primary"><Plus size={18} aria-hidden />새 광고 신청</Link>
@@ -128,7 +129,7 @@ function Dashboard({ workspace }: { workspace: Workspace }) {
       </section>
 
       {!affiliated && <section className="card panel">
-        <div className="panel-head"><h2>시작 가이드</h2><span className="subtle">{progress}/{steps.length}</span></div>
+        <div className="panel-head"><h2>첫 방송 광고 준비</h2><span className="subtle">{progress}/{steps.length}</span></div>
         <div className="progress"><span style={{ width: `${progress / steps.length * 100}%` }} /></div>
         <ul className="checklist">{steps.map(({ done, label, href }) => <li key={label} className={done ? "done" : ""}>
           {done ? <CheckCircle2 size={19} aria-hidden /> : <Circle size={19} aria-hidden />}
@@ -186,7 +187,7 @@ export function WalletView({ workspace, update, busy, requestedAmount }: { works
   }
 
   return <>
-    <Heading title="충전금 · 결제" description="충전금을 미리 채워 두고 광고 신청 시 바로 사용하세요. 1원 = 광고비 1원" />
+    <Heading title="충전금 · 결제" description="방송 광고에 쓸 예산을 미리 충전하고, 결제와 사용 내역을 확인하세요. 충전금 1원은 광고비 1원으로 쓸 수 있어요." />
     <div className="wallet-cards">
       <div className="card balance-card main"><span>사용 가능</span><strong>{krw(wallet?.balance ?? 0)}</strong></div>
       <div className="card balance-card"><span>광고 예치 중</span><strong>{krw(wallet?.held ?? 0)}</strong><small>확정 광고비 차감, 미집행분 반환</small></div>
@@ -277,7 +278,7 @@ function Catalog({ settings }: { settings: CatalogSetting[] }) {
   const [category, setCategory] = useState("전체");
   const visible = mode === "package" ? packages : offers.filter((offer) => category === "전체" || offer.category === category);
   return <>
-    <Heading title="광고 상품" description="방송 목표에 맞춰 개별 광고나 패키지를 고르세요. 충전금으로 바로 신청할 수 있어요." />
+    <Heading title="광고 상품" description="특가를 예고하거나 방송 당일 방문을 유도할 광고를 골라보세요. 여러 단계의 홍보는 방송 패키지로 신청할 수 있어요." />
     <div className="segmented" aria-label="상품 형태">
       <button aria-pressed={mode === "single"} onClick={() => setMode("single")}>개별 광고</button>
       <button aria-pressed={mode === "package"} onClick={() => setMode("package")}>방송 패키지</button>
@@ -298,7 +299,7 @@ function MembershipView({ workspace, update, busy }: { workspace: Workspace; upd
   const plan = plans.find(({ id }) => id === confirm);
   const balance = wallet?.balance ?? 0;
   return <>
-    <Heading title="월정액 슬롯" description="정기 방송이 많다면 월정액으로 광고 슬롯을 미리 확보하세요. 충전금으로 결제돼요." />
+    <Heading title="월정액 슬롯" description="정기 방송 횟수에 맞춰 광고 슬롯을 구매하고 방송 일정에 배정하세요. 결제에는 충전금을 사용해요." />
     {membership && <section className="membership-banner">
       <div><span>이용 중인 멤버십</span><h2>{membership.name}</h2><p>남은 슬롯 {membership.remaining}개 / {membership.slots}개 · {fullDate(membership.expiresAt)}까지</p></div>
       <Link className="button white" href="/apply/membership">방송에 슬롯 배정</Link>
@@ -412,7 +413,7 @@ function Schedule({ workspace, update, busy, initialFilter, campaignId }: { work
   const keyword = query.trim().toLowerCase();
   const selected = workspace.campaigns.find(({ id }) => id === campaignId);
   if (campaignId) return <>
-    <Heading title="광고 상세"><Link className="button soft" href="/schedule">전체 광고 보기</Link></Heading>
+    <Heading title="광고 상세" description="이 방송에 신청한 광고의 검수, 집행 기록과 등록된 성과를 확인하세요."><Link className="button soft" href="/schedule">전체 광고 보기</Link></Heading>
     {selected ? <>
       <CampaignCard campaign={selected} busy={busy} update={update} readOnly={Boolean(workspace.user?.agencyId)} />
       <section className="card panel"><AdCampaignOperations campaignId={selected.id} /></section>
@@ -424,7 +425,7 @@ function Schedule({ workspace, update, busy, initialFilter, campaignId }: { work
     return matched && [title, platform, offerName].some((value) => value.toLowerCase().includes(keyword));
   });
   return <>
-    <Heading title="내 광고 · 성과" description="신청한 광고의 진행 상태, 광고비 처리, 성과를 확인하세요.">
+    <Heading title="내 광고 · 성과" description="방송별 검수와 집행 상태를 확인하세요. 광고가 끝나면 등록된 성과를 보고 다음 방송의 홍보를 준비할 수 있어요.">
       {!workspace.user?.agencyId && <Link href="/apply" className="button primary"><Plus size={18} aria-hidden />새 광고 신청</Link>}
     </Heading>
     <div className="toolbar">
@@ -455,7 +456,7 @@ function Calculator() {
     ["광고비 차감 전 공헌이익률 (%)", "margin", 0.1, 100],
   ] as const;
   return <>
-    <Heading title="광고 효율 계산기" description="광고비와 판매 조건을 바꿔 예상 손익을 비교해 보세요. 결과는 입력값 기반 추정치예요." />
+    <Heading title="광고 효율 계산기" description="다가오는 라이브 방송의 광고비, 객단가, 구매 전환율을 입력해 예상 매출과 손익을 비교하세요. 결과는 입력값에 따른 추정치예요." />
     <div className="form-columns calculator-layout">
       <div className="card form-card stack"><h2>광고와 판매 조건</h2>{fields.map(([label, key, step, max]) =>
         <label key={label}>{label}<input type="number" inputMode="decimal" min={0} max={max} step={step} value={inputs[key]}

@@ -336,7 +336,6 @@ body:has(.landing) {
   .landing { --chapter-header-clearance: 4.2rem; }
   .chapter-inner { padding-block-end: .25rem; }
   .chapter h1 > span, .chapter h2 > span { display: inline; }
-  .chapter h1 > span + span::before, .chapter h2 > span + span::before { content: " "; white-space: pre; }
   .chapter-label { padding-block: .25rem; font-size: .77rem; }
   .chapter p { font-size: .85rem; line-height: 1.42; }
 }

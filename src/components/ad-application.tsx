@@ -24,8 +24,8 @@ export function Apply({ workspace, initialOffer, initialChannel, update, busy }:
   const selected = offer?.id ?? (!agency && initialOffer === "membership" ? "membership" : "");
   const router = useRouter();
   return <>
-    <Heading title={selected ? offer?.name ?? "멤버십 슬롯 광고 신청" : agency ? "소속 셀러 광고 신청" : "광고 신청"}
-      description={agency ? "소속 셀러를 선택하면 에이전시 지갑에서 공급가를 예치해요." : "상품에 맞는 정보를 단계별로 입력하고 최종 광고비를 확인하세요."} />
+    <Heading title={selected ? offer?.name ?? "멤버십 슬롯 광고 신청" : agency ? "소속 셀러 광고 신청" : "라이브 방송 광고 신청"}
+      description={agency ? "홍보할 방송의 소속 셀러와 광고 상품을 선택하세요. 광고비는 에이전시 충전금에서 공급가로 예치돼요." : "홍보할 방송의 일정과 주소를 등록하고 광고 소재를 준비하세요. 신청하기 전에 집행 조건과 광고비를 확인할 수 있어요."} />
     <div className="card form-card stack">
       <label>광고 상품<select value={selected} onChange={(event) => {
         const id = event.target.value;
@@ -37,7 +37,7 @@ export function Apply({ workspace, initialOffer, initialChannel, update, busy }:
         <optgroup label="방송 패키지">{choices.filter((item) => item.includes).map((item) => <option value={item.id} key={item.id}>{item.name} · {agency ? krw(item.agencyPrice!) : offerPrice(item)}</option>)}</optgroup>
         {!agency && <option value="membership">멤버십 슬롯 사용</option>}
       </select></label>
-      {!selected && <p className="subtle">{initialOffer ? "현재 신청 가능한 다른 상품을 선택해 주세요." : agency && !choices.length ? "소속 셀러와 에이전시 공급가가 등록되면 광고를 신청할 수 있어요." : "상품별 작성 단계가 표시돼요."}</p>}
+      {!selected && <p className="subtle">{initialOffer ? "이번 방송에 신청할 수 있는 다른 상품을 선택해 주세요." : agency && !choices.length ? "소속 셀러와 에이전시 공급가가 등록되면 광고를 신청할 수 있어요." : "방송 예고, 당일 유입, 구매 유도 중 이번 광고의 목표에 맞는 상품을 선택하세요."}</p>}
     </div>
     {selected && <Wizard key={selected} {...{ workspace, initialChannel, update, busy }} offerId={selected} offer={offer} />}
   </>;

@@ -41,7 +41,7 @@ function Invitation({ code, inviteKey, siteUrl }: { code: string; inviteKey: str
   }
   async function share() {
     if (!navigator.share) return copy(url);
-    try { await navigator.share({ title: "라이브부스트 셀러 초대", text: "우리 에이전시의 소속 셀러로 가입하세요.", url }); }
+    try { await navigator.share({ title: "라이브부스트 셀러 초대", text: "소속 셀러로 가입하고 라이브 방송 광고를 함께 준비하세요.", url }); }
     catch (error) { if (!(error instanceof DOMException && error.name === "AbortError")) await copy(url); }
   }
   return <section className="card panel stack">
@@ -71,7 +71,7 @@ function Members({ agency, siteUrl, busy, update }: { agency: NonNullable<Worksp
   }
   const results = agency.sellers.filter(({ name, email }) => `${name} ${email}`.toLowerCase().includes(query.trim().toLowerCase()));
   return <>
-    <Heading title="소속 셀러 · 초대" description="초대 링크를 보내거나 에이전시에서 셀러 계정을 직접 만들어 주세요.">
+    <Heading title="소속 셀러 · 초대" description="방송 광고를 대신 운영할 셀러를 초대하거나 계정을 직접 등록하세요. 셀러별 광고비 한도도 설정할 수 있어요.">
       <button className="button primary" onClick={() => setShowForm(!showForm)}>{showForm ? "등록 닫기" : "셀러 등록"}</button>
     </Heading>
     <Invitation code={agency.code} inviteKey={agency.inviteKey} siteUrl={siteUrl} />
@@ -162,7 +162,7 @@ function AgencyCampaigns({ workspace, busy, update }: { workspace: Workspace; bu
   const held = results.filter(({ billing }) => billing === "held").reduce((sum, item) => sum + item.chargedAmount, 0);
   const counted = results.filter(({ clicks }) => clicks !== null);
   return <>
-    <Heading title="광고 집행 · 이력" description="검수에서 승인된 광고를 예약하고 집행하세요.">
+    <Heading title="광고 집행 · 이력" description="셀러별 방송 일정에 맞춰 승인된 광고를 예약하고, 진행 상태와 집행 이력을 확인하세요.">
       <Link className="button primary" href="/agency/apply">소속 셀러 광고 신청</Link>
     </Heading>
     <div className="toolbar">
@@ -202,7 +202,7 @@ export function AgencyCenter({ tab, siteUrl, amount, offer, campaignId }: { tab:
       <div className="button-row"><Link className="button primary" href={`/login?next=${encodeURIComponent(tab === "apply" && offer ? `${current}?offer=${offer}` : current)}`}>로그인</Link><Link className="button soft" href="/agency-signup">에이전시 가입</Link></div>
     </Empty> : <>
       {tab === "overview" && <>
-        <Heading title={`${user.name} 대시보드`} description="소속 셀러와 선충전 잔액, 광고 집행을 한 곳에서 관리하세요.">
+        <Heading title={`${user.name} 대시보드`} description="소속 셀러의 방송 광고 신청과 집행 현황, 광고에 쓸 충전금 잔액을 한곳에서 확인하세요.">
           <Link className="button soft" href="/agency/sellers">셀러 초대</Link><Link className="button primary" href="/agency/apply">광고 신청</Link>
         </Heading>
         <div className="stats-grid three">
@@ -220,7 +220,7 @@ export function AgencyCenter({ tab, siteUrl, amount, offer, campaignId }: { tab:
       {tab === "sellers" && <Members agency={agency} siteUrl={siteUrl} update={update} busy={busy} />}
       {tab === "apply" && <Apply workspace={workspace} initialOffer={offer} update={update} busy={busy} />}
       {tab === "campaigns" && (campaignId ? <>
-        <Heading title="광고 상세"><Link className="button soft" href="/agency/campaigns">전체 광고 보기</Link></Heading>
+        <Heading title="광고 상세" description="이 셀러의 방송 광고 일정과 집행 기록을 확인하세요."><Link className="button soft" href="/agency/campaigns">전체 광고 보기</Link></Heading>
         {selected ? <>
           <AgencyCampaign item={selected} update={update} busy={busy} />
           <section className="card panel"><AdCampaignOperations campaignId={selected.id} /></section>

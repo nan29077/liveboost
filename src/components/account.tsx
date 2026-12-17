@@ -51,13 +51,16 @@ export function AccountForm({ signup, next, testTools, agencySignup = false, pre
     <aside className="auth-visual">
       <Image src="/visuals/pastel/join.webp" alt="" fill sizes="(max-width: 850px) 0px, 45vw" />
       <Brand />
-      <div className="auth-visual-copy"><Radio size={26} aria-hidden /><h2>다음 라이브를<br />함께 준비해요.</h2><p>평소 쓰는 방송 플랫폼으로 시작하세요.</p></div>
+      <div className="auth-visual-copy"><Radio size={26} aria-hidden />
+        <h2>{adminLogin ? <>셀러의 광고 집행을<br />지원하세요.</> : agencySignup || invite ? <>라이브 광고를<br />함께 준비해요.</> : <>내 방송에 맞는<br />광고를 시작하세요.</>}</h2>
+        <p>{adminLogin ? "셀러의 광고 신청과 집행 현황을 관리하세요." : agencySignup || invite ? "소속 셀러의 방송 일정에 맞춰 광고를 준비하세요." : "지금 쓰는 방송 채널로 광고를 신청하고 성과를 확인하세요."}</p>
+      </div>
     </aside>
     <main className="auth-content">
       <div className="auth-mobile-brand"><Brand /></div>
       <div className="auth-form-wrap">
         <h1>{signup ? agencySignup ? "에이전시 가입" : "라이브셀러 가입" : adminLogin ? "최고관리자 로그인" : "라이브부스트 로그인"}</h1>
-        <p className="subtle">{previewOnly ? "공개 미리보기에서는 아래 테스트 계정으로 로그인하세요." : invite ? `${invite.name} 소속 셀러로 가입해요.` : signup ? agencySignup ? "소속 셀러를 등록하고 광고를 대신 집행하세요." : "계정을 만들고 현재 방송 중인 플랫폼을 등록하세요." : "이메일과 비밀번호를 입력해 주세요."}</p>
+        <p className="subtle">{previewOnly ? "공개 미리보기에서는 아래 테스트 계정으로 로그인하세요." : invite ? `${invite.name} 소속 셀러로 가입해 방송 광고를 함께 준비하세요.` : signup ? agencySignup ? "소속 셀러를 등록해 방송 홍보 광고를 대신 신청하고 집행하세요." : "방송 중인 플랫폼을 등록하고, 방송 일정과 판매 목표에 맞는 광고를 신청하세요." : adminLogin ? "운영 계정의 이메일과 비밀번호를 입력해 주세요." : "이메일과 비밀번호를 입력하고 방송 광고를 관리하세요."}</p>
         {!previewOnly && <form action="/api/workspace" method="post" onSubmit={submit} className="stack">
           <input type="hidden" name="action" value={signup ? agencySignup ? "signUpAgency" : "signUp" : "signIn"} />
           <input type="hidden" name="next" value={next} />

@@ -8,9 +8,9 @@ import { categoryLabels, inquiryStatus, type Inquiry, type InquiryInbox } from "
 import { seoulTime } from "@/lib/workspace";
 
 const questions = [
-  ["어떤 광고를 골라야 하나요?", "방송 전 홍보, 방송 유입, 구매 전환 중 목표에 맞는 개별 광고를 고르거나 패키지와 비교해 보세요.", "/products", "광고 상품 비교"],
-  ["충전금과 환불은 어디에서 확인하나요?", "셀러 센터의 충전금 화면에서 결제 내역을 확인하고 해당 결제의 환불을 요청할 수 있어요.", "/wallet", "충전금 화면"],
-  ["이용 중인 방송 플랫폼을 등록할 수 있나요?", "가입할 때 플랫폼을 여러 개 고를 수 있어요. 목록에 없는 경우 기타를 선택해 이름을 입력하세요.", "/guide/platforms", "방송 플랫폼 보기"],
+  ["내 라이브 방송에 어떤 광고가 맞을까요?", "특가를 미리 알리려면 사전 홍보 광고, 방송 당일 방문을 유도하려면 방송 유입 광고를 살펴보세요. 여러 단계의 홍보를 준비한다면 방송 패키지도 비교할 수 있어요.", "/products", "광고 상품 비교"],
+  ["광고비 충전과 환불은 어디에서 확인하나요?", "셀러 센터의 충전금 화면에서 광고비 잔액과 결제 내역을 확인하고, 해당 결제의 환불을 요청할 수 있어요.", "/wallet", "충전금 화면"],
+  ["지금 쓰는 방송 채널로 광고를 신청할 수 있나요?", "가입할 때 이용 중인 플랫폼을 선택하고, 광고 신청 시 방송이나 상품 주소를 등록하세요. 목록에 없는 플랫폼은 ‘기타’에서 직접 입력할 수 있어요.", "/guide/platforms", "방송 플랫폼 보기"],
 ] as const;
 const shortRef = (id: string) => `LB-${id.slice(0, 8).toUpperCase()}`;
 const time = (date: string) => seoulTime(date, { month: "short", day: "numeric", hour: "numeric", minute: "numeric" });
@@ -115,7 +115,7 @@ export function InquiryLauncher() {
       <section className="inquiry-dialog-panel">
         <header className="inquiry-header">
           {view !== "home" && <button className="icon-button" type="button" aria-label="문의 홈" disabled={busy} onClick={() => go(view === "thread" ? "inbox" : "home")}><ArrowLeft size={20} aria-hidden /></button>}
-          <div><span>라이브부스트 고객지원</span><h2 id="inquiry-heading">{view === "new" ? "새 문의" : view === "inbox" ? "내 문의 · 접수 조회" : view === "thread" ? "문의 내역" : "무엇을 도와드릴까요?"}</h2></div>
+          <div><span>라이브부스트 고객지원</span><h2 id="inquiry-heading">{view === "new" ? "새 문의" : view === "inbox" ? "내 문의 · 접수 조회" : view === "thread" ? "문의 내역" : "방송 광고가 궁금하신가요?"}</h2></div>
           <button className="icon-button" disabled={busy} type="button" aria-label="문의 닫기" {...{ commandfor: inquiryDialogId, command: "close" }}
             onClick={(event) => { event.preventDefault(); dialog.current?.close(); }}><X size={20} aria-hidden /></button>
         </header>

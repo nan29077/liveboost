@@ -26,17 +26,17 @@ export function GuidePage({ path, label, title, description, image, children }: 
 }
 
 export const productPages = {
-  all: { name: "광고 상품 전체", title: "다음 라이브에 맞는 광고를 고르세요", description: "방송 예고부터 구매 전환까지. 라이브커머스 셀러의 방송 횟수와 광고 목표에 맞춰 세 가지 상품 유형을 비교해 보세요.", image: "products" },
-  ads: { name: "개별 광고", title: "이번 라이브에 필요한 광고만", description: "예고할 특가가 있거나, 방송 당일 방문을 늘리고 싶거나, 구매를 유도하고 싶을 때. 목표에 맞는 광고를 골라보세요.", image: "hero" },
-  packages: { name: "방송 패키지", title: "방송 전 홍보부터 종료 후까지", description: "사전 알림, 쿠폰, 숏폼, 재방문 유도를 방송 목표에 맞춰 묶었어요. 구성과 클릭 목표를 비교하고 한 번에 신청하세요.", image: "products" },
-  membership: { name: "월정액 슬롯", title: "매주 방송하는 셀러의 광고 일정", description: "30일 동안 사용할 광고 슬롯을 확보하고, 정기 방송이나 중요한 특가 방송에 필요한 만큼 배정하세요.", image: "join" },
+  all: { name: "광고 상품 전체", title: "내 방송에 맞는 광고를 찾아보세요", description: "방송 한 회차를 홍보할 개별 광고, 여러 단계를 묶은 방송 패키지, 정기 방송을 위한 월정액 슬롯을 비교해 보세요.", image: "products" },
+  ads: { name: "개별 광고", title: "이번 방송에 필요한 광고부터", description: "특가 예고, 방송 당일 유입, 상품 구매 유도 중 이번 방송에 가장 필요한 목표를 정하고, 그에 맞는 광고를 신청하세요.", image: "hero" },
+  packages: { name: "방송 패키지", title: "방송 전후 광고를 한 번에", description: "사전 알림, 숏폼, 쿠폰, 재방문 광고를 방송 목적에 맞게 묶었어요. 내 방송에 필요한 구성과 클릭 목표를 비교해 보세요.", image: "products" },
+  membership: { name: "월정액 슬롯", title: "정기 방송 광고를 미리 준비하세요", description: "결제일부터 30일 동안 쓸 수 있는 광고 슬롯을 확보하고, 정기 방송과 특가 방송 일정에 맞춰 배정하세요.", image: "join" },
 } as const;
 export type ProductPage = keyof typeof productPages;
 
 const choices = [
-  { Icon: Radio, color: "blue", href: "/products/ads", name: "개별 광고", group: "offers", detail: "하나의 방송에 필요한 홍보부터 시작하고 싶은 라이브셀러" },
-  { Icon: Layers3, color: "violet", href: "/products/packages", name: "방송 패키지", group: "packages", detail: "방송 예고와 구매 유도를 함께 준비하는 라이브셀러" },
-  { Icon: Ticket, color: "green", href: "/products/membership", name: "월정액 슬롯", group: "plans", detail: "매주 방송하며 광고 일정을 미리 배정하고 싶은 라이브셀러" },
+  { Icon: Radio, color: "blue", href: "/products/ads", name: "개별 광고", group: "offers", detail: "다가오는 방송의 특가 예고나 당일 유입처럼 한 가지 목표부터 준비하세요." },
+  { Icon: Layers3, color: "violet", href: "/products/packages", name: "방송 패키지", group: "packages", detail: "방송 예고와 쿠폰, 종료 후 재방문 등 필요한 광고를 묶어서 신청하세요." },
+  { Icon: Ticket, color: "green", href: "/products/membership", name: "월정액 슬롯", group: "plans", detail: "매주 방송한다면 여러 회차에 쓸 광고 슬롯을 미리 확보하세요." },
 ] as const;
 const categories = [
   { name: "사전 홍보", detail: "방송 날짜와 특가 혜택을 먼저 알려 시작 전에 관심 고객을 모아요." },
@@ -48,7 +48,7 @@ const categories = [
 
 function MonthlyPlans({ plans }: { plans: Plan[] }) {
   return <section className="guide-section">
-    <header><h2>방송 횟수로 요금제 비교</h2><p>한 방송에 여러 슬롯을 배정할 수 있어요.</p></header>
+    <header><h2>방송 일정에 맞는 요금제</h2><p>월 방송 횟수에 맞춰 슬롯을 선택하세요. 특가나 신상품 방송 한 회차에도 여러 슬롯을 배정할 수 있어요.</p></header>
     <div className="guide-plan-list">{plans.map((plan) => <article className="card plan-card" key={plan.id}>
       <span className="offer-icon blue"><Ticket size={22} aria-hidden /></span><h3>{plan.name}</h3>
       <p>{plan.description}</p><strong>{won(plan.price)} <small>/ 30일</small></strong>
@@ -74,7 +74,7 @@ export async function ProductGuide({ page }: { page: ProductPage }) {
         <span className={`offer-icon ${color}`}><Icon size={23} aria-hidden /></span><h2>{name} {group === "offers" ? offers.length : catalog[group].length}종</h2><p>{detail}</p>
         <Link className="button soft" href={href}>{name} 보기</Link>
       </article>)}</div>
-      <section className="card guide-footer-cta"><div><h2>광고 예산을 정하고 있나요?</h2><p>다음 방송의 객단가와 전환율을 입력해 예상 손익을 확인하세요.</p></div><Link className="button primary" href="/calculator">성과 계산하기</Link></section>
+      <section className="card guide-footer-cta"><div><h2>다음 방송에 쓸 광고비를 계산해 보세요</h2><p>예산과 객단가, 예상 구매 전환율을 입력하면 예상 손익을 비교할 수 있어요.</p></div><Link className="button primary" href="/calculator">예상 손익 계산하기</Link></section>
     </>}
     {page === "ads" && categories.map(({ name, detail }) => {
       const matching = offers.filter((offer) => offer.category === name);

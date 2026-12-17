@@ -60,7 +60,7 @@ function Overview({ data }: { data: AdminData }) {
   const chart = data.daily.map(({ date, charged, spent }) => ({ label: `${Number(date.slice(5, 7))}/${Number(date.slice(8))}`, values: [charged, spent] }));
   const sum14 = data.daily.reduce((total, day) => ({ charged: total.charged + day.charged, spent: total.spent + day.spent }), { charged: 0, spent: 0 });
   return <>
-    <Heading title="운영 대시보드" description="충전, 광고비 소진, 검수 대기와 환불 요청을 한곳에서 관리하세요.">
+    <Heading title="운영 대시보드" description="셀러의 방송 광고가 일정에 맞춰 진행되도록 검수 대기, 광고비 소진, 충전과 환불 요청을 확인하세요.">
       <Link href="/admin/campaigns" className="button primary"><ClipboardCheck size={18} aria-hidden />검수 대기 {stats.pendingReview}건</Link>
     </Heading>
     {(stats.refundRequests > 0 || stats.waitingDeposit > 0) && <Link href={stats.refundRequests ? "/admin/payments?filter=refund" : "/admin/payments?filter=waiting"} className="alert-strip warn"><AlertTriangle size={18} aria-hidden />
@@ -196,7 +196,7 @@ function Campaigns({ data, busy, update, initialFilter, sellerId, reload }: { da
     matches(query.trim(), item.title, item.sellerName, item.offerName, item.platform));
   const tabs: [Filter, string][] = [["requested", "검수 대기"], ["overdue", "방송 시각 경과"], ["approved", "승인"], ["scheduled", "예약 완료"], ["live", "집행 중"], ["completed", "완료"], ["rejected", "반려"], ["cancelled", "취소"], ["all", "전체"]];
   return <>
-    <Heading title="광고 검수 · 집행" description={seller ? `${seller.name} 셀러의 광고를 보고 있어요.` : "신청 검수, 집행 항목별 결과, 최종 정산을 관리해요."}>
+    <Heading title="광고 검수 · 집행" description={seller ? `${seller.name} 셀러의 방송 광고 신청과 집행 이력을 확인하세요.` : "셀러가 신청한 방송 일정과 소재를 검수하고, 광고별 집행 결과와 정산을 관리하세요."}>
       {seller && <Link className="button soft" href="/admin/campaigns">전체 셀러 보기</Link>}
     </Heading>
     <div className="toolbar">
@@ -278,7 +278,7 @@ function Sellers({ data, busy, update }: { data: AdminData; busy: boolean; updat
   const sellers = data.sellers.filter(({ name, email, platforms, suspendedAt, agencyName }) =>
     (access === "all" || (access === "limited" ? Boolean(suspendedAt) : !suspendedAt)) && matches(query.trim(), name, email, platforms.join(" "), agencyName));
   return <>
-    <Heading title="셀러 관리" description="셀러별 충전금, 광고 현황을 확인하고 보상·정정이 필요하면 충전금을 조정하세요." />
+    <Heading title="셀러 관리" description="라이브커머스 셀러별 광고 이력과 충전금 잔액을 확인하고, 보상이나 정정이 필요하면 충전금을 조정하세요." />
     <MemberTabs agency={false} />
     <div className="toolbar">
       <label className="inline-select">계정 상태<select value={access} onChange={(event) => setAccess(event.target.value)}>
@@ -358,7 +358,7 @@ function Payments({ data, busy, update, initialFilter }: { data: AdminData; busy
   const source = tab === "refund" || tab === "waiting" ? data.pendingPayments : data.payments;
   const visible = source.filter((payment) => filter(payment) && matches(query.trim(), payment.orderId, payment.sellerName));
   return <>
-    <Heading title="결제 · 환불" description="PG 결제 내역을 확인하고 환불 요청을 처리하세요." />
+    <Heading title="결제 · 환불" description="방송 광고비 충전 결제와 입금 상태를 확인하고 셀러와 에이전시의 환불 요청을 처리하세요." />
     <div className="stats-grid three">
       <Stat icon={ReceiptText} label="승인 결제 합계" value={krw(data.stats.charged)} tone="green" />
       <Stat icon={RotateCcw} label="누적 환불" value={krw(data.stats.refunded)} tone="amber" />
@@ -383,7 +383,7 @@ function Ledger({ data }: { data: AdminData }) {
   const [query, setQuery] = useState("");
   const visible = data.ledger.filter((entry) => (type === "all" || entry.type === type) && matches(query, entry.sellerName, entry.memo));
   return <>
-    <Heading title="충전금 원장" description="모든 충전금 변동이 한 줄씩 기록돼요. 정산·회계 대사의 기준 자료예요." />
+    <Heading title="충전금 원장" description="충전, 광고비 예치·확정 등 충전금 변동을 추적하고 정산과 회계 대사에 활용하세요." />
     <div className="toolbar">
       <label className="inline-select">구분<select value={type} onChange={(event) => setType(event.target.value as LedgerType | "all")}>
         <option value="all">전체</option>{(Object.keys(ledgerLabel) as LedgerType[]).map((item) => <option key={item} value={item}>{ledgerLabel[item]}</option>)}
@@ -486,7 +486,7 @@ function Products({ settings, busy, update }: { settings: CatalogSetting[]; busy
     })) },
   ];
   return <>
-    <Heading title="상품 · 가격" description="판매 상태와 가격을 바꾸면 공개 상품 안내와 셀러 센터의 새 신청에 반영돼요. 기존 광고와 멤버십에는 구매 당시 조건이 적용돼요." />
+    <Heading title="상품 · 가격" description="셀러에게 제공할 방송 광고와 월정액 슬롯의 판매 조건을 관리하세요. 새 가격과 판매 상태는 상품 안내와 새 신청에 반영돼요. 기존 구매에는 구매 당시 조건이 적용돼요." />
     <div className="stack">{groups.map(({ title, items }) => <section className="stack" key={title}>
       <h2>{title}</h2>
       <div className="table-wrap card"><table className="data-table">
@@ -507,7 +507,7 @@ function SlotAdRules() {
 
 function Integrations({ data }: { data: AdminData }) {
   return <>
-    <Heading title="PG · 매체 연동" description="상품별 운영 모드는 상품·가격에서, 광고별 조회와 오류 기록은 광고 검수에서 관리해요." />
+    <Heading title="PG · 매체 연동" description="셀러의 광고비 충전과 방송 광고 집행에 쓰는 결제·매체 연동 상태를 확인하세요. 광고별 조회와 오류 기록은 광고 검수에서 볼 수 있어요." />
     <div className="dash-grid">
       <section className="card panel stack">
         <div className="panel-head"><h2><CreditCard size={19} aria-hidden /> 결제(PG)</h2><span className={`status ${data.gateway.testMode ? "requested" : "live"}`}>{data.gateway.testMode ? "테스트 모드" : "운영"}</span></div>

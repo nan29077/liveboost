@@ -17,7 +17,7 @@ export default async function Receipt({ searchParams }: { searchParams: Promise<
   const row = mockReceipt(key);
   if (!row) notFound();
   return <div className="pay-screen light"><div className="pay-window result"><div className="pay-brand"><Brand /></div>
-    <div className="pay-body stack"><h1>매출전표 (모의)</h1>
+    <div className="pay-body stack"><h1>광고비 충전 매출전표 (모의)</h1>
       <dl className="receipt">
         <div><dt>주문번호</dt><dd className="mono">{row.orderId}</dd></div>
         <div><dt>상품</dt><dd>{row.orderName}</dd></div>

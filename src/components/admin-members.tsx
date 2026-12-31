@@ -18,15 +18,19 @@ export function MemberTabs({ agency }: { agency: boolean }) {
 
 export function Agencies({ agencies }: { agencies: AgencySummary[] }) {
   const [query, setQuery] = useState("");
-  const visible = agencies.filter(({ name, email, code }) => `${name} ${email} ${code}`.toLowerCase().includes(query.trim().toLowerCase()));
+  const [access, setAccess] = useState("all");
+  const visible = agencies.filter(({ name, email, code, suspendedAt }) =>
+    (access === "all" || (access === "limited") === Boolean(suspendedAt)) && `${name} ${email} ${code}`.toLowerCase().includes(query.trim().toLowerCase()));
   return <>
     <Heading title="에이전시 관리" description="에이전시가 지원하는 셀러와 방송 광고 집행 현황을 확인하고 충전금과 수수료를 관리하세요." />
     <MemberTabs agency />
-    <div className="toolbar"><span>전체 {agencies.length}개</span>
+    <div className="toolbar"><label className="inline-select">계정 상태<select value={access} onChange={(event) => setAccess(event.target.value)}>
+        <option value="all">전체 {agencies.length}개</option><option value="active">이용 중</option><option value="limited">이용 제한</option>
+      </select></label>
       <label className="search-box"><Search size={17} aria-hidden /><span className="sr-only">에이전시 검색</span><input type="search" placeholder="이름·이메일·코드 검색" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
     </div>
     <div className="cards-grid member-cards">{visible.map((agency) => <article key={agency.id} className="card panel stack">
-      <div className="member-title"><Avatar id={agency.avatar} /><div><h2>{agency.name}</h2><p>{agency.email}</p></div></div>
+      <div className="member-title"><Avatar id={agency.avatar} /><div><h2>{agency.name}</h2><p>{agency.email}</p>{agency.suspendedAt && <span className="status rejected">이용 제한</span>}</div></div>
       <dl className="receipt">
         <div><dt>초대 코드</dt><dd>{agency.code}</dd></div>
         <div><dt>소속 셀러</dt><dd>{agency.sellers}명</dd></div>
@@ -38,6 +42,34 @@ export function Agencies({ agencies }: { agencies: AgencySummary[] }) {
     </article>)}</div>
     {!visible.length && <Empty icon={Building2} title="조건에 맞는 에이전시가 없어요" />}
   </>;
+}
+
+/** 셀러와 에이전시의 이용 제한·재개. 사유와 처리 기록을 남긴다. */
+export function AccountAccess({ member, busy, update, onClose }: { member: SellerSummary | AgencySummary; busy: boolean; update: Update; onClose?: () => void }) {
+  const name = "code" in member ? "에이전시" : "셀러";
+  const suspended = Boolean(member.suspendedAt);
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const reason = new FormData(form).get("reason");
+    if (await update({ action: "setSellerAccess", sellerId: member.id, status: suspended ? "restored" : "suspended", reason },
+      { success: `${name} 계정의 이용을 ${suspended ? "재개" : "제한"}했어요.` })) { form.reset(); onClose?.(); }
+  }
+  return <div className="stack">
+    <form className="stack" onSubmit={save}>
+      <strong>{suspended ? "계정 이용 재개" : "계정 이용 제한"}</strong>
+      {!suspended && <p className="subtle">{name}의 로그인 세션이 종료돼요. 이미 접수된 광고와 충전금은 운영 화면에서 계속 관리할 수 있어요.
+        {name === "에이전시" && " 소속 셀러는 로그인할 수 있지만, 이용을 재개할 때까지 새 광고 신청과 셀러 초대가 멈춰요."}</p>}
+      <label>처리 사유 <small>관리자 전용</small><input name="reason" maxLength={300} required /></label>
+      <div className="button-row">
+        <button className="button primary compact" disabled={busy}>{suspended ? "이용 재개 적용" : "이용 제한 적용"}</button>
+        {onClose && <button className="button outline compact" type="button" onClick={onClose}>닫기</button>}
+      </div>
+    </form>
+    {member.accessHistory.length > 0 && <details><summary>계정 처리 기록</summary><ul className="timeline">{member.accessHistory.map((item) => <li key={item.id}>
+      <time>{fullDate(item.createdAt)}</time><div><strong>{item.action === "suspended" ? "이용 제한" : "이용 재개"}</strong><span>{item.actor} · {item.reason}</span></div>
+    </li>)}</ul></details>}
+  </div>;
 }
 
 function SellerPrice({ seller, busy, update }: { seller: SellerSummary; busy: boolean; update: Update }) {
@@ -99,6 +131,7 @@ export function AdminMember({ member, busy, update }: { member: SellerSummary | 
       <section className="card panel stack">
         <h2>회원 정보 · 충전금</h2>
         <dl className="receipt">
+          <div><dt>계정 상태</dt><dd><span className={`status ${member.suspendedAt ? "rejected" : "approved"}`}>{member.suspendedAt ? "이용 제한" : "이용 중"}</span></dd></div>
           {agency ? <><div><dt>초대 코드</dt><dd>{member.code}</dd></div><div><dt>소속 셀러</dt><dd>{member.sellers}명</dd></div></>
             : <div><dt>소속</dt><dd>{member.agencyId ? <Link className="inline-link" href={`/admin/agencies/${member.agencyId}`}>{member.agencyName}</Link> : "직접 가입"}</dd></div>}
           <div><dt>사용 가능 충전금</dt><dd>{krw(activity?.wallet.balance ?? member.balance)}</dd></div>
@@ -115,6 +148,7 @@ export function AdminMember({ member, busy, update }: { member: SellerSummary | 
             <button className="button primary compact" disabled={busy}>충전금 조정</button>
           </form>
         </details>}
+        {!member.demo && <details><summary>계정 관리</summary><AccountAccess member={member} busy={busy} update={update} /></details>}
       </section>
       {!agency && <SellerPrice seller={member} busy={busy} update={update} />}
     </div>

@@ -14,7 +14,7 @@ import {
   type AdminData, type AdminTab, type Campaign, type LedgerType, type Payment, type SellerSummary, type Status,
 } from "@/lib/workspace";
 import { AppShell, type NavGroup } from "./app-shell";
-import { AdminMember, Agencies, MemberTabs } from "./admin-members";
+import { AccountAccess, AdminMember, Agencies, MemberTabs } from "./admin-members";
 import { Avatar } from "./avatar";
 import { InquiryAdmin, WebsiteSettings } from "./admin-service";
 import { CampaignHistory } from "./campaign-details";
@@ -220,13 +220,6 @@ function SellerRow({ seller, busy, update }: { seller: SellerSummary; busy: bool
       setOpen(null);
     }
   }
-  async function updateAccess(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const reason = new FormData(event.currentTarget).get("reason");
-    const status = seller.suspendedAt ? "restored" : "suspended";
-    if (await update({ action: "setSellerAccess", sellerId: seller.id, status, reason },
-      { success: seller.suspendedAt ? "셀러 계정의 이용을 재개했어요." : "셀러 계정의 이용을 제한했어요." })) setOpen(null);
-  }
   return <>
     <tr>
       <td data-label="셀러"><div className="member-title"><Avatar id={seller.avatar} size={32} /><div>
@@ -254,20 +247,7 @@ function SellerRow({ seller, busy, update }: { seller: SellerSummary; busy: bool
       </form>
     </td></tr>}
     {open === "access" && <tr className="expand-row"><td colSpan={7}>
-      <div className="stack">
-        <form className="stack" onSubmit={updateAccess}>
-          <strong>{seller.suspendedAt ? "계정 이용 재개" : "계정 이용 제한"}</strong>
-          {!seller.suspendedAt && <p className="subtle">셀러의 로그인 세션이 종료돼요. 이미 접수된 광고와 충전금은 운영 화면에서 계속 관리할 수 있어요.</p>}
-          <label>처리 사유 <small>관리자 전용</small><input name="reason" maxLength={300} required /></label>
-          <div className="button-row">
-            <button className="button primary compact" disabled={busy}>{seller.suspendedAt ? "이용 재개 적용" : "이용 제한 적용"}</button>
-            <button className="button outline compact" type="button" onClick={() => setOpen(null)}>닫기</button>
-          </div>
-        </form>
-        {seller.accessHistory.length > 0 && <details><summary>계정 처리 기록</summary><ul className="timeline">{seller.accessHistory.map((item) => <li key={item.id}>
-          <time>{fullDate(item.createdAt)}</time><div><strong>{item.action === "suspended" ? "이용 제한" : "이용 재개"}</strong><span>{item.actor} · {item.reason}</span></div>
-        </li>)}</ul></details>}
-      </div>
+      <AccountAccess member={seller} busy={busy} update={update} onClose={() => setOpen(null)} />
     </td></tr>}
   </>;
 }
@@ -320,7 +300,7 @@ function PaymentRow({ payment, busy, update }: { payment: Payment; busy: boolean
       <td data-label="상태"><span className={`status pay-${payment.status}`}>{paymentStatusLabel[payment.status]}</span>
         {payment.refundRequestedAt && <small className="block warn-text">환불 요청: {payment.refundReason}</small>}
         {payment.refundResponse && <small className="block">반려 사유: {payment.refundResponse}</small>}
-        {payment.status === "failed" && payment.failReason && <small className="block">{payment.failReason}</small>}</td>
+        {(payment.status === "failed" || payment.status === "expired") && payment.failReason && <small className="block">{payment.failReason}</small>}</td>
       <td data-label="관리"><div className="button-row">
         {canRefund && <button className="button outline compact" aria-expanded={open === "refund"} onClick={() => setOpen(open === "refund" ? null : "refund")}><RotateCcw size={15} aria-hidden />환불</button>}
         {payment.refundRequestedAt && <button className="button soft compact" disabled={busy} aria-expanded={open === "reject"} onClick={() => setOpen(open === "reject" ? null : "reject")}>요청 반려</button>}

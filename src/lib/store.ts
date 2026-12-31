@@ -183,6 +183,7 @@ export function accountActivity(account: Account | null, id: string): AccountAct
   if (account?.role !== "admin") throw new WorkspaceError("최고관리자 권한이 필요해요.", account ? 403 : 401);
   const member = db().prepare("SELECT role FROM sellers WHERE id=?").get(id);
   if (!member) throw new WorkspaceError("회원을 찾을 수 없어요.", 404);
+  expireStalePayments();
   const property = member.role === "agency" ? "c.payerId" : "c.ownerId";
   const campaigns = db().prepare(`SELECT ${campaignFields},s.name AS sellerName,a.name AS agencyName FROM campaigns c
     JOIN sellers s ON s.id=c.ownerId LEFT JOIN sellers a ON a.id=c.payerId WHERE ${property}=? ORDER BY c.startsAt DESC`).all(id) as unknown as CampaignRow[];
@@ -228,7 +229,8 @@ function adminData(): AdminData {
     const own = campaigns.filter(({ payerId }) => payerId === id);
     const wallet = walletSummary(id);
     return {
-      ...item, sellers: sellers.filter(({ agencyId }) => agencyId === id).length, balance: wallet.balance, held: wallet.held,
+      ...item, accessHistory: (accessHistory.get(id) ?? []).map(({ sellerId: _sellerId, ...event }) => event),
+      sellers: sellers.filter(({ agencyId }) => agencyId === id).length, balance: wallet.balance, held: wallet.held,
       charged: wallet.totalCharged, spent: wallet.totalSpent, campaigns: own.length, demo: id === demoAgencyId,
       activeCampaigns: own.filter(({ status }) => ["requested", "approved", "scheduled", "live"].includes(status)).length,
       grossCommission: own.filter(({ billing }) => billing === "captured").reduce((sum, campaign) => sum + agencyCommission(campaign), 0),
@@ -750,7 +752,7 @@ function setSellerAccess(input: Input, account: Account) {
   if ([demoSellerId, demoAgencyId, demoAgencySellerId].includes(id)) throw new WorkspaceError("테스트 계정의 접근 상태는 바꿀 수 없어요.", 403);
   transaction(() => {
     const seller = db().prepare("SELECT suspendedAt FROM sellers WHERE id=?").get(id);
-    if (!seller) throw new WorkspaceError("셀러를 찾을 수 없어요.", 404);
+    if (!seller) throw new WorkspaceError("회원을 찾을 수 없어요.", 404);
     const suspend = status === "suspended";
     if (suspend === Boolean(seller.suspendedAt)) throw new WorkspaceError("이미 적용된 계정 상태예요.", 409);
     const now = nowIso();

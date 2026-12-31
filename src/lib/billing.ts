@@ -36,6 +36,11 @@ function paymentBy(field: "id" | "orderId" | "paymentKey", value: string) {
 export function expireStalePayments() {
   const cutoff = new Date(Date.now() - chargePolicy.pendingMinutes * 60000).toISOString();
   db().prepare("UPDATE payments SET status = 'expired', updatedAt = ? WHERE status = 'ready' AND requestedAt < ?").run(nowIso(), cutoff);
+  // 입금 기한이 지난 가상계좌. 기한 안에 입금된 알림이 늦게 오면 handleWebhook이 정상 적립한다.
+  const now = nowIso();
+  const overdue = db().prepare(`UPDATE payments SET status = 'expired', failReason = '입금 기한 만료', updatedAt = ?
+    WHERE status = 'waiting_deposit' AND json_extract(virtualAccount, '$.dueAt') < ? RETURNING id`).all(now, now);
+  for (const { id } of overdue) event(String(id), "deposit_expired", null);
 }
 
 export async function createCharge(owner: Owner, input: Record<string, unknown>) {
@@ -190,13 +195,15 @@ export function handleWebhook(eventData: WebhookEvent) {
   if (eventData.type === "deposit_confirmed") {
     return transaction(() => {
       const fresh = paymentBy("id", payment.id)!;
-      if (fresh.status !== "waiting_deposit") return { ok: true, duplicate: true };
+      // 만료로 표시한 가상계좌라도 PG가 입금을 확인했다면 실제로 받은 돈이므로 적립한다.
+      const depositable = fresh.status === "waiting_deposit" || (fresh.status === "expired" && fresh.virtualAccount);
+      if (!depositable) return { ok: true, duplicate: true };
       if (fresh.amount !== eventData.amount) {
         event(payment.id, "deposit_amount_mismatch", eventData);
         return { ok: false, reason: "amount mismatch" };
       }
       const now = nowIso();
-      db().prepare("UPDATE payments SET status = 'paid', approvedAt = ?, updatedAt = ? WHERE id = ?").run(now, now, payment.id);
+      db().prepare("UPDATE payments SET status = 'paid', approvedAt = ?, failReason = '', updatedAt = ? WHERE id = ?").run(now, now, payment.id);
       wallet.charge(payment.ownerId, payment.amount, { refType: "payment", refId: payment.id, memo: `가상계좌 입금 충전 (${payment.orderId})`, actor: "PG 웹훅" });
       event(payment.id, "deposit_confirmed", eventData);
       return { ok: true };

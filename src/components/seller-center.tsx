@@ -240,7 +240,7 @@ export function WalletView({ workspace, update, busy, requestedAmount }: { works
         <td data-label="상태"><span className={`status pay-${payment.status}`}>{paymentStatusLabel[payment.status]}</span>
           {payment.refundRequestedAt && <small className="block">환불 요청됨</small>}
           {payment.refundResponse && <small className="block warn-text">환불 요청 반려 · {payment.refundResponse}</small>}
-          {payment.failReason && payment.status === "failed" && <small className="block">{payment.failReason}</small>}</td>
+          {payment.failReason && (payment.status === "failed" || payment.status === "expired") && <small className="block">{payment.failReason}</small>}</td>
         <td data-label="관리">
           {payment.status === "waiting_deposit" && payment.virtualAccount && <div className="va-box">
             <span>{payment.virtualAccount.bank} {payment.virtualAccount.accountNumber}</span>

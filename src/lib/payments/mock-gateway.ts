@@ -116,6 +116,9 @@ export function mockDecide(token: string, decision: "approve" | "fail" | "cancel
 export function mockDeposit(paymentKey: string) {
   const row = find("paymentKey", paymentKey);
   if (!row || row.status !== "waiting_deposit") throw new GatewayError("입금 대기 중인 가상계좌가 아니에요.", "NOT_WAITING");
+  if (row.virtualAccount && (JSON.parse(row.virtualAccount) as VirtualAccount).dueAt < nowIso()) {
+    throw new GatewayError("입금 기한이 지난 가상계좌예요. 다시 충전해 주세요.", "EXPIRED_ACCOUNT");
+  }
   setStatus(paymentKey, "done");
   const body = JSON.stringify({ type: "deposit_confirmed", paymentKey, orderId: row.orderId, amount: row.amount } satisfies WebhookEvent);
   return { body, signature: signMockWebhook(body) };

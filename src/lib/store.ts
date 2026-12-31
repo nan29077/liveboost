@@ -396,6 +396,8 @@ export async function authenticateAccount(input: Input) {
   const email = emailFrom(input);
   const password = passwordFrom(input);
   assertLoginAllowed(email);
+  // 비밀번호 확인은 시간이 걸리므로 먼저 세어 둔다. 한꺼번에 몰린 시도도 5번까지만 확인하고, 성공하면 기록을 지운다.
+  recordLoginFailure(email);
   const admin = configuredAdmin();
   if (admin?.account.email === email && await passwordMatches(password, admin.salt, admin.passwordHash)) {
     loginFailures.delete(email);
@@ -403,7 +405,6 @@ export async function authenticateAccount(input: Input) {
   }
   const row = db().prepare("SELECT * FROM sellers WHERE email = ?").get(email);
   if (!(await passwordMatches(password, String(row?.salt || "liveboost-local-unknown-account"), String(row?.passwordHash ?? ""))) || !row) {
-    recordLoginFailure(email);
     throw new WorkspaceError("이메일 또는 비밀번호를 확인해 주세요.", 401);
   }
   loginFailures.delete(email);
@@ -659,6 +660,9 @@ function changeStatus(input: Input, account: Account) {
     if (next === "rejected" || next === "cancelled") {
       releaseCampaign(campaign, account.name, next === "rejected" ? "반려로 예치금 반환" : "취소로 예치금 반환");
     }
+    if (next === "approved" && campaign.startsAt <= nowIso()) {
+      throw new WorkspaceError("방송 시작 시각이 지나 승인할 수 없어요. 반려하거나 신청자에게 일정 수정을 요청해 주세요.", 409);
+    }
     if (next === "approved" && campaign.billing === "unpaid") {
       const price = input.price;
       const minimum = db().prepare("SELECT minimum FROM ad_applications WHERE campaignId=?").get(id)?.minimum;
@@ -691,6 +695,7 @@ function payQuote(input: Input, account: Account) {
   transaction(() => {
     const campaign = findCampaign(id, account);
     if (campaign.status !== "approved" || campaign.billing !== "unpaid" || !campaign.price) throw new WorkspaceError("결제할 견적이 없어요.", 409);
+    if (campaign.startsAt <= nowIso()) throw new WorkspaceError("방송 시작 시각이 지나 견적을 결제할 수 없어요. 신청을 취소하고 새 일정으로 신청해 주세요.", 409);
     wallet.hold(account.id, campaign.price, { refType: "campaign", refId: id, memo: `견적 광고비 · ${campaign.title}`, actor: account.name });
     db().prepare("UPDATE campaigns SET billing = 'held', chargedAmount = ? WHERE id = ?").run(campaign.price, id);
     recordCampaign(id, campaign.status, "quotePaid", account.name);

@@ -21,8 +21,11 @@ import { CampaignHistory } from "./campaign-details";
 import { PlatformField, SellerChannels, SellerProfile } from "./seller-settings";
 import { Bars, dateTime, Empty, fullDate, Heading, krw, Notices, shortWon, Stat, type Update, useHashScroll, useWorkspace } from "./ui";
 
+/** 견적이 도착했고 방송 전이라 지금 결제할 수 있는 신청 */
+const quotePayable = ({ status, billing, startsAt }: Campaign) => status === "approved" && billing === "unpaid" && startsAt > new Date().toISOString();
+
 function sellerNav(workspace: Workspace): NavGroup[] {
-  const waiting = workspace.campaigns.filter(({ status, billing }) => status === "approved" && billing === "unpaid").length;
+  const waiting = workspace.campaigns.filter(quotePayable).length;
   const direct = !workspace.user?.agencyId;
   return [
     { title: "홈", items: [
@@ -75,7 +78,7 @@ function Dashboard({ workspace }: { workspace: Workspace }) {
   const cost = accounted.reduce((sum, campaign) => sum + campaign.chargedAmount, 0);
   const roas = cost ? Math.round(accounted.reduce((sum, campaign) => sum + campaign.revenue!, 0) / cost * 100) : null;
   const active = campaigns.filter(({ status }) => ["approved", "scheduled", "live"].includes(status)).length;
-  const unpaid = campaigns.filter(({ status, billing }) => status === "approved" && billing === "unpaid");
+  const unpaid = campaigns.filter(quotePayable);
   const chart = [...accounted].sort((a, b) => a.startsAt.localeCompare(b.startsAt)).slice(-6)
     .map((item) => ({ label: seoulTime(item.startsAt, { month: "numeric", day: "numeric" }).replace(/\. ?/g, "/").replace(/\/$/, ""), values: [item.chargedAmount, item.revenue ?? 0] }));
   const steps = [
@@ -185,7 +188,7 @@ export function WalletView({ workspace, update, busy, requestedAmount }: { works
     if (depositing) return;
     setDepositing(true);
     const response = await fetch("/api/mock-pg", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "deposit", paymentKey }) }).catch(() => null);
-    if (!response?.ok) alert("입금 시뮬레이션에 실패했어요.");
+    if (!response?.ok) alert((await response?.json().catch(() => null))?.error ?? "입금 시뮬레이션에 실패했어요.");
     window.location.reload();
   }
 
@@ -377,6 +380,7 @@ function CampaignCard({ campaign, busy, update, readOnly, detail = false }: { ca
     const value = campaign[field];
     return value === null ? "미등록" : field === "revenue" ? won(value) : number(value);
   };
+  const started = campaign.startsAt <= new Date().toISOString();
   const cancellable = !readOnly && (campaign.status === "requested" || campaign.status === "approved");
   const roas = campaign.revenue !== null && campaign.billing === "captured" && campaign.chargedAmount ? Math.round(campaign.revenue / campaign.chargedAmount * 100) : null;
   return <article className="card campaign-row">
@@ -400,10 +404,12 @@ function CampaignCard({ campaign, busy, update, readOnly, detail = false }: { ca
     <div className="button-row">
       {!detail && <Link className="button soft compact" href={`/schedule?campaign=${campaign.id}`}>광고 상세</Link>}
       {!readOnly && campaign.status === "requested" && <button className="button soft compact" disabled={busy} onClick={() => { setConfirm(false); setEditing(!editing); }}>{editing ? "수정 닫기" : "신청 수정"}</button>}
-      {!readOnly && campaign.status === "approved" && campaign.billing === "unpaid" && campaign.price !== null &&
+      {!readOnly && quotePayable(campaign) && campaign.price !== null &&
         <button className="button primary compact" disabled={busy} onClick={() => update({ action: "payQuote", id: campaign.id }, { success: "견적 광고비를 예치했어요." })}>견적 {krw(campaign.price)} 충전금으로 결제</button>}
       {cancellable && <button className="button outline compact" disabled={busy} onClick={() => { setEditing(false); setConfirm(true); }}>신청 취소</button>}
     </div>
+    {!readOnly && started && (campaign.status === "requested" || campaign.status === "approved") && <p className="subtle small">
+      방송 시작 시각이 지나 광고를 예약할 수 없어요. {campaign.status === "requested" ? "일정을 수정하거나 신청을 취소해 주세요." : campaign.billing === "unpaid" ? "신청을 취소하고 새 일정으로 신청해 주세요." : "취소하면 예치한 광고비나 슬롯이 돌아와요."}</p>}
     {editing && campaign.status === "requested" && <EditCampaign campaign={campaign} busy={busy} update={update} onClose={() => setEditing(false)} />}
     {confirm && <div className="summary-box" role="group" aria-label="신청 취소 확인"><strong>신청을 취소할까요?</strong>
       {campaign.billing === "held" && <span>예치한 광고비 {krw(campaign.chargedAmount)}이 충전금으로 돌아와요.</span>}

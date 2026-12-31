@@ -152,7 +152,7 @@ function AdRevisionForm({ revision, originalAsset, busy, update }: {
         })}
       </fieldset>)}
       <label>교체할 소재<input type="file" accept={form.assetKinds.map((kind) => kind === "video" ? "video/mp4" : "image/png,image/jpeg,image/webp").join(",")}
-        disabled={uploading} onChange={(event) => void upload(event.target.files?.[0])} /></label>
+        disabled={uploading} onClick={(event) => { event.currentTarget.value = ""; }} onChange={(event) => void upload(event.target.files?.[0])} /></label>
       {asset && <a className="inline-link" href={assetUrl(asset.id)} target="_blank" rel="noreferrer">{asset.name} 확인</a>}
       {error && <p className="form-error" role="alert">{error}</p>}
       <button className="button primary compact" disabled={busy || uploading}>수정한 신청서 제출</button>

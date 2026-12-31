@@ -150,6 +150,11 @@ async function verify(app, dataDir) {
   for (let attempt = 0; attempt < 5; attempt += 1) await attacker.workspace(auth("other@example.test", "틀린 비밀번호 입력값"), 401);
   await attacker.workspace(auth("other@example.test", sellerPassword), 429);
   await attacker.workspace(auth("other-unknown@example.test", sellerPassword), 401);
+  // 한꺼번에 보낸 시도도 5번까지만 비밀번호를 확인한다.
+  const burst = await Promise.all(Array.from({ length: 12 }, () => fetch(app.base + workspace, {
+    method: "POST", headers: { "Content-Type": "application/json", origin: app.base }, body: JSON.stringify(auth("burst@example.test", "틀린 비밀번호 입력값")),
+  }).then(({ status }) => status)));
+  assert.deepEqual([burst.filter((status) => status === 401).length, burst.filter((status) => status === 429).length], [5, 7]);
   const adminHome = await admin.workspace(auth(adminEmail, adminPassword));
   assert.equal(adminHome.user.role, "admin");
   assert.equal(adminHome.user.demo, false);
@@ -235,6 +240,22 @@ async function verify(app, dataDir) {
   await admin.workspace({ action: "changeStatus", id: quote.id, status: "cancelled", memo: "일정 조정 후 재신청 안내" });
   assert.equal((await seller.workspace()).campaigns.find(({ id }) => id === quote.id).adminMemo, "일정 조정 후 재신청 안내");
   assert.equal((await seller.workspace()).wallet.held, 0);
+
+  // 방송 시작 시각이 지난 신청은 승인하거나 견적을 결제할 수 없고, 취소는 할 수 있다.
+  const latePair = [];
+  for (const title of ["지난 견적 결제", "지난 신청 승인"]) {
+    latePair.push((await seller.workspace({ ...draft(), title, offerId: "quiz", expectedPrice: null })).campaigns.find((item) => item.title === title).id);
+  }
+  await admin.workspace({ action: "changeStatus", id: latePair[0], status: "approved", price: 25000 });
+  const clock = new DatabaseSync(join(dataDir, "liveboost.sqlite"));
+  try {
+    clock.exec("PRAGMA busy_timeout=3000");
+    for (const id of latePair) clock.prepare("UPDATE campaigns SET startsAt=? WHERE id=?").run(new Date(Date.now() - 1000).toISOString(), id);
+  } finally { clock.close(); }
+  await seller.workspace({ action: "payQuote", id: latePair[0] }, 409);
+  await admin.workspace({ action: "changeStatus", id: latePair[1], status: "approved", price: 25000 }, 409);
+  assert.equal((await seller.workspace()).wallet.held, 0);
+  for (const id of latePair) await seller.workspace({ action: "changeStatus", id, status: "cancelled" });
 
   assert.equal((await seller.workspace({ action: "buyMembership", planId: "basic", expectedPrice: 99000 })).membership.remaining, 4);
   await admin.workspace({ action: "saveCatalog", id: "basic", price: 109000, enabled: false });

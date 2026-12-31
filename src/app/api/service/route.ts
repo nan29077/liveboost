@@ -15,6 +15,7 @@ function admin(account: Account | null) {
 function failure(error: unknown) {
   if (error instanceof WorkspaceError) return json({ error: error.message }, error.status);
   if (error instanceof SyntaxError) return json({ error: "요청 형식을 확인해 주세요." }, 400);
+  console.error(error);
   return json({ error: "잠시 후 다시 시도해 주세요." }, 500);
 }
 

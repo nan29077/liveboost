@@ -261,7 +261,7 @@ function Wizard({ workspace, offerId, offer, initialChannel, update, busy }: Pro
       })}
       {step === material && <>
         <p className="subtle">라이브부스트 접수 기준 · {config.form.assetKinds.map((kind) => kind === "image" ? "PNG, JPG, WEBP" : "MP4").join(" / ")} · 최대 {config.form.assetLimitMb}MB</p>
-        <label>광고 소재 파일<input type="file" accept={config.form.assetKinds.map((kind) => kind === "image" ? "image/png,image/jpeg,image/webp" : "video/mp4").join(",")} disabled={pending} onChange={(event) => void upload(event.target.files?.[0])} /></label>
+        <label>광고 소재 파일<input type="file" accept={config.form.assetKinds.map((kind) => kind === "image" ? "image/png,image/jpeg,image/webp" : "video/mp4").join(",")} disabled={pending} onClick={(event) => { event.currentTarget.value = ""; }} onChange={(event) => void upload(event.target.files?.[0])} /></label>
         {assets.length > 0 && <label>등록한 소재 다시 쓰기<select value={assetId} onChange={(event) => { setAssetId(event.target.value); setRemoving(false); }}>
           <option value="">파일 없음</option>{assets.map((asset) => <option key={asset.id} value={asset.id}>{asset.name}</option>)}
         </select></label>}

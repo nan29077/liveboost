@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { AdsError, adRule, assetList, campaignAsset, isAdId, isUuid, readDraft, saveAdRule, saveAsset, writeDraft } from "@/lib/ad-store";
+import { AdsError, adRule, assetList, campaignAsset, deleteAsset, isAdId, isUuid, readDraft, saveAdRule, saveAsset, writeDraft } from "@/lib/ad-store";
 import { campaignAdView, completeSettlementCost, reviseAdCampaign, settleAdCampaign, syncDelivery, updateDelivery } from "@/lib/ad-operations";
 import { cookieName, json, siteRequest } from "@/lib/http";
 import { db } from "@/lib/db";
@@ -124,6 +124,10 @@ async function updateAds(request: NextRequest) {
     if (input.action === "revise") {
       reviseAdCampaign(input, account);
       return json({ campaign: campaignAdView(input.campaign, account, testToolsEnabled()) });
+    }
+    if (input.action === "deleteAsset") {
+      deleteAsset(account.id, input.asset);
+      return json({ assets: assetList(account.id) });
     }
     if (["saveRule", "updateDelivery", "syncDelivery", "completeSettlementCost", "settle"].includes(input.action)) throw new AdsError("최고관리자 권한이 필요해요.", 403);
     if (input.action !== "saveDraft" || !isAdId(input.offer)) throw new AdsError("지원하지 않는 작성 작업이에요.");

@@ -157,7 +157,7 @@ export function getWorkspace(account: Account | null): Workspace {
     (refundRequestedAt IS NOT NULL OR status='waiting_deposit' OR id IN (SELECT id FROM payments WHERE ownerId=? ORDER BY requestedAt DESC LIMIT 50))
     ORDER BY requestedAt DESC`).all(id, id).map(paymentFromRow)
     .map(({ paymentKey, ...payment }) => ({ ...payment, paymentKey: payment.status === "waiting_deposit" && testTools ? paymentKey : null }));
-  const ledger = db().prepare("SELECT * FROM ledger WHERE ownerId = ? ORDER BY createdAt DESC LIMIT 100").all(id) as unknown as LedgerEntry[];
+  const ledger = db().prepare("SELECT * FROM ledger WHERE ownerId = ? ORDER BY createdAt DESC, rowid DESC LIMIT 100").all(id) as unknown as LedgerEntry[];
   return {
     ...base,
     user,
@@ -189,7 +189,7 @@ export function accountActivity(account: Account | null, id: string): AccountAct
   return {
     campaigns: campaignsWithHistory(campaigns), wallet: walletSummary(id),
     payments: db().prepare("SELECT * FROM payments WHERE ownerId=? ORDER BY requestedAt DESC").all(id).map(paymentFromRow),
-    ledger: db().prepare("SELECT * FROM ledger WHERE ownerId=? ORDER BY createdAt DESC").all(id) as unknown as LedgerEntry[],
+    ledger: db().prepare("SELECT * FROM ledger WHERE ownerId=? ORDER BY createdAt DESC, rowid DESC").all(id) as unknown as LedgerEntry[],
   };
 }
 
@@ -221,7 +221,7 @@ function adminData(): AdminData {
     LEFT JOIN wallets w ON w.ownerId = p.ownerId
     WHERE p.refundRequestedAt IS NOT NULL OR p.status = 'waiting_deposit'
     ORDER BY COALESCE(p.refundRequestedAt, p.requestedAt) DESC`).all().map(paymentFromRow);
-  const ledger = db().prepare("SELECT l.*, s.name AS sellerName FROM ledger l LEFT JOIN sellers s ON s.id = l.ownerId ORDER BY l.createdAt DESC LIMIT 300").all() as unknown as LedgerEntry[];
+  const ledger = db().prepare("SELECT l.*, s.name AS sellerName FROM ledger l LEFT JOIN sellers s ON s.id = l.ownerId ORDER BY l.createdAt DESC, l.rowid DESC LIMIT 300").all() as unknown as LedgerEntry[];
   const campaigns = campaignsWithHistory(db().prepare(`SELECT ${campaignFields}, s.name AS sellerName,a.name AS agencyName FROM campaigns c LEFT JOIN sellers s ON s.id=c.ownerId LEFT JOIN sellers a ON a.id=c.payerId ORDER BY CASE c.status WHEN 'requested' THEN 0 WHEN 'approved' THEN 1 WHEN 'scheduled' THEN 2 WHEN 'live' THEN 3 ELSE 4 END, c.startsAt`).all() as unknown as CampaignRow[]);
   const agencies = db().prepare(`SELECT id,name,email,avatar,agencyCode AS code,createdAt,suspendedAt FROM sellers WHERE role='agency' ORDER BY createdAt DESC`).all().map((item) => {
     const id = String(item.id);
@@ -613,6 +613,12 @@ function updateCampaign(input: Input, owner: Account) {
       if (!membership || startsAt >= String(membership.expiresAt)) {
         throw new WorkspaceError("슬롯을 사용한 방송은 멤버십 유효기간 안으로 변경해 주세요.", 409);
       }
+    }
+    // 종료 일시를 받은 광고는 시작 일시가 종료 이후로 밀리지 않게 한다.
+    const answers = db().prepare("SELECT answers FROM ad_applications WHERE campaignId=?").get(id)?.answers;
+    const endTime = answers ? (JSON.parse(String(answers)) as { endTime?: string }).endTime : undefined;
+    if (endTime && new Date(`${endTime}:00+09:00`).toISOString() <= startsAt) {
+      throw new WorkspaceError(`시작 일시는 희망 종료 일시(${endTime.replace("T", " ")})보다 빨라야 해요. 종료 일시를 바꾸려면 신청서 수정에서 먼저 변경해 주세요.`, 409);
     }
     db().prepare("UPDATE campaigns SET title=?,platform=?,startsAt=?,channelUrl=?,notes=?,creativeUrl=? WHERE id=?")
       .run(title, platform, startsAt, channelUrl, notes, creativeUrl, id);

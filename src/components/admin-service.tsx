@@ -111,7 +111,7 @@ export function WebsiteSettings() {
   </>;
 }
 
-export function InquiryAdmin() {
+export function InquiryAdmin({ onChanged }: { onChanged: () => void }) {
   const [tickets, setTickets] = useState<InquirySummary[] | null>(null);
   const [ticket, setTicket] = useState<Inquiry | null>(null);
   const [status, setStatus] = useState("all");
@@ -137,6 +137,7 @@ export function InquiryAdmin() {
       setTicket(item);
       if (input.action !== "adminRead") {
         setTickets((list) => list?.map((row) => row.id === item.id ? { ...row, status: item.status, updatedAt: item.updatedAt } : row) ?? null);
+        onChanged();
       }
       setFeedback({ message, error: "" });
       return true;

@@ -1,8 +1,7 @@
-export async function adRequest<T>(query: string, init?: RequestInit): Promise<T> {
-  const result = await fetch(`/api/ads${query ? `?${query}` : ""}`, { cache: "no-store", ...init });
-  const payload = await result.json();
-  if (!result.ok) throw new Error(payload.error ?? "광고 정보를 불러오지 못했어요.");
-  return payload as T;
+import { requestJson } from "./request";
+
+export function adRequest<T>(query: string, init?: RequestInit): Promise<T> {
+  return requestJson<T>(`/api/ads${query ? `?${query}` : ""}`, { cache: "no-store", ...init }, "광고 정보를 불러오지 못했어요.");
 }
 
 export const adJson = (value: unknown): RequestInit => ({

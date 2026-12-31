@@ -83,7 +83,10 @@ export async function confirmCharge(owner: Owner, input: Record<string, unknown>
     result = await pg.confirm({ paymentKey, orderId: order, amount });
   } catch (error) {
     const message = error instanceof GatewayError ? error.message : "결제 승인 중 오류가 발생했어요.";
-    db().prepare("UPDATE payments SET status = 'failed', failReason = ?, updatedAt = ? WHERE id = ? AND status = 'ready'").run(message, nowIso(), payment.id);
+    const failed = db().prepare("UPDATE payments SET status = 'failed', failReason = ?, updatedAt = ? WHERE id = ? AND status = 'ready'").run(message, nowIso(), payment.id);
+    // 같은 결제의 승인 요청이 겹쳐 먼저 온 요청이 이미 끝난 경우에는 그 결과를 돌려준다.
+    const current = paymentBy("id", payment.id)!.status;
+    if (!failed.changes && (current === "paid" || current === "waiting_deposit")) return current;
     event(payment.id, "confirm_failed", { message });
     throw new BillingError(message, 402);
   }

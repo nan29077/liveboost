@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { LucideIcon } from "lucide-react";
+import { requestJson } from "@/lib/request";
 import { emptyWorkspace, seoulTime, type Workspace } from "@/lib/workspace";
 
 export const fmt = (value: number) => new Intl.NumberFormat("ko-KR").format(value);
@@ -18,15 +19,19 @@ export const dayOnly = (iso: string) => seoulTime(iso, { year: "numeric", month:
 export type WorkspaceResult = Workspace & { result?: Record<string, unknown> | null };
 export type Update = (input: Record<string, unknown>, options?: { quiet?: boolean; success?: string }) => Promise<WorkspaceResult | null>;
 
-export async function workspaceAction(input: Record<string, unknown>): Promise<WorkspaceResult> {
-  const response = await fetch("/api/workspace", {
+export function workspaceAction(input: Record<string, unknown>): Promise<WorkspaceResult> {
+  return requestJson<WorkspaceResult>("/api/workspace", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
   });
-  const result = await response.json();
-  if (!response.ok) throw new Error(result.error ?? "잠시 후 다시 시도해 주세요.");
-  return result as WorkspaceResult;
+}
+
+/** 데이터를 불러온 뒤에 생기는 영역(#history 등)으로 주소의 위치 표시를 따라 이동한다. */
+export function useHashScroll(ready: boolean) {
+  useEffect(() => {
+    if (ready && window.location.hash.length > 1) document.getElementById(window.location.hash.slice(1))?.scrollIntoView({ block: "start" });
+  }, [ready]);
 }
 
 /** 서버의 작업공간 데이터를 불러오고, 작업(action)을 보내는 공용 훅 */
@@ -40,9 +45,7 @@ export function useWorkspace() {
 
   const reload = useCallback(async () => {
     try {
-      const response = await fetch("/api/workspace", { cache: "no-store" });
-      if (!response.ok) throw new Error("정보를 불러올 수 없어요.");
-      setWorkspace(await response.json());
+      setWorkspace(await requestJson<Workspace>("/api/workspace", { cache: "no-store" }, "정보를 불러올 수 없어요."));
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "정보를 불러올 수 없어요.");
     } finally {

@@ -7,6 +7,17 @@ import { sessionAccount, testToolsEnabled } from "@/lib/store";
 import { cookieName, isLocalHost } from "@/lib/http";
 import { previewHostEnabled, withHostData } from "@/lib/preview";
 
+const titles: Record<string, string> = {
+  login: "로그인", signup: "라이브셀러 가입", "agency-signup": "에이전시 가입",
+  dashboard: "대시보드", wallet: "충전금 · 결제", catalog: "광고 상품", membership: "월정액 슬롯", apply: "광고 신청",
+  schedule: "내 광고 · 성과", calculator: "광고 효율 계산기", profile: "내 정보", channels: "방송 채널",
+};
+
+export async function generateMetadata({ params }: { params: Promise<{ section: string }> }) {
+  const { section } = await params;
+  return { title: Object.hasOwn(titles, section) ? titles[section] : "페이지를 찾을 수 없어요" };
+}
+
 const one = (value: string | string[] | undefined) => typeof value === "string" ? value : undefined;
 
 export default async function SectionPage({

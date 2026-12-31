@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { type FormEvent, useMemo, useState } from "react";
+import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import {
   BarChart3, CalendarDays, CheckCircle2, Circle, ClipboardList, CreditCard, House, Layers3, MousePointerClick,
   Plus, Radio, Receipt, Search, Ticket, TrendingUp, UserRound, Wallet as WalletIcon,
@@ -19,7 +19,7 @@ import { AdCampaignOperations } from "./ad-campaign-operations";
 import { OfferCard } from "./offer-card";
 import { CampaignHistory } from "./campaign-details";
 import { PlatformField, SellerChannels, SellerProfile } from "./seller-settings";
-import { Bars, dateTime, Empty, fullDate, Heading, krw, Notices, shortWon, Stat, type Update, useWorkspace } from "./ui";
+import { Bars, dateTime, Empty, fullDate, Heading, krw, Notices, shortWon, Stat, type Update, useHashScroll, useWorkspace } from "./ui";
 
 function sellerNav(workspace: Workspace): NavGroup[] {
   const waiting = workspace.campaigns.filter(({ status, billing }) => status === "approved" && billing === "unpaid").length;
@@ -107,7 +107,7 @@ function Dashboard({ workspace }: { workspace: Workspace }) {
       </div>
       <div className="button-row">
         <Link href="/wallet" className="button white">충전하기</Link>
-        <Link href="/wallet#history" className="button glass">사용 내역</Link>
+        <Link href="/wallet#ledger" className="button glass">사용 내역</Link>
       </div>
     </section>}
 
@@ -144,7 +144,7 @@ function Dashboard({ workspace }: { workspace: Workspace }) {
       </section>
 
       {!affiliated && <section className="card panel">
-        <div className="panel-head"><h2>최근 충전금 내역</h2><Link href="/wallet#history" className="inline-link">더 보기</Link></div>
+        <div className="panel-head"><h2>최근 충전금 내역</h2><Link href="/wallet#ledger" className="inline-link">더 보기</Link></div>
         {ledger.length ? <ul className="mini-ledger">{ledger.slice(0, 5).map((entry) => <li key={entry.id}>
           <div><strong>{ledgerLabel[entry.type]}</strong><span>{entry.memo}</span></div>
           <b className={ledgerSign[entry.type] > 0 ? "plus" : ledgerSign[entry.type] < 0 ? "minus" : ""}>{ledgerSign[entry.type] > 0 ? "+" : ledgerSign[entry.type] < 0 ? "−" : ""}{krw(entry.amount)}</b>
@@ -167,8 +167,9 @@ export function WalletView({ workspace, update, busy, requestedAmount }: { works
   const [amount, setAmount] = useState(initial);
   const [method, setMethod] = useState<PaymentMethod>("card");
   const [agree, setAgree] = useState(false);
-  const [tab, setTab] = useState<"payments" | "ledger">("payments");
+  const [tab, setTab] = useState<"payments" | "ledger">(() => typeof window !== "undefined" && window.location.hash === "#ledger" ? "ledger" : "payments");
   const [refundFor, setRefundFor] = useState("");
+  const [depositing, setDepositing] = useState(false);
   const { wallet, payments, ledger, testTools, checkoutAvailable } = workspace;
   const valid = amount >= chargePolicy.min && amount <= chargePolicy.max && amount % chargePolicy.unit === 0;
 
@@ -181,8 +182,10 @@ export function WalletView({ workspace, update, busy, requestedAmount }: { works
   }
 
   async function deposit(paymentKey: string) {
-    const response = await fetch("/api/mock-pg", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "deposit", paymentKey }) });
-    if (!response.ok) alert("입금 시뮬레이션에 실패했어요.");
+    if (depositing) return;
+    setDepositing(true);
+    const response = await fetch("/api/mock-pg", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "deposit", paymentKey }) }).catch(() => null);
+    if (!response?.ok) alert("입금 시뮬레이션에 실패했어요.");
     window.location.reload();
   }
 
@@ -225,7 +228,7 @@ export function WalletView({ workspace, update, busy, requestedAmount }: { works
     </form>
 
     <div className="list-heading" id="history"><h2>내역</h2>
-      <div className="segmented"><button type="button" aria-pressed={tab === "payments"} onClick={() => setTab("payments")}>결제 내역</button><button type="button" aria-pressed={tab === "ledger"} onClick={() => setTab("ledger")}>충전금 사용 내역</button></div>
+      <div className="segmented" id="ledger"><button type="button" aria-pressed={tab === "payments"} onClick={() => setTab("payments")}>결제 내역</button><button type="button" aria-pressed={tab === "ledger"} onClick={() => setTab("ledger")}>충전금 사용 내역</button></div>
     </div>
     {tab === "payments" ? (payments.length ? <div className="table-wrap card"><table className="data-table">
       <thead><tr><th>요청 일시</th><th>주문번호</th><th>결제 수단</th><th>금액</th><th>상태</th><th>관리</th></tr></thead>
@@ -242,9 +245,9 @@ export function WalletView({ workspace, update, busy, requestedAmount }: { works
           {payment.status === "waiting_deposit" && payment.virtualAccount && <div className="va-box">
             <span>{payment.virtualAccount.bank} {payment.virtualAccount.accountNumber}</span>
             <small>{dateTime(payment.virtualAccount.dueAt)}까지 입금</small>
-            {testTools && payment.paymentKey && <button type="button" className="button soft compact" onClick={() => deposit(payment.paymentKey!)}>입금 시뮬레이션</button>}
+            {testTools && payment.paymentKey && <button type="button" className="button soft compact" disabled={depositing} onClick={() => deposit(payment.paymentKey!)}>입금 시뮬레이션</button>}
           </div>}
-          {(payment.status === "paid" || payment.status === "partial_refunded") && !payment.refundRequestedAt &&
+          <div className="button-row">{(payment.status === "paid" || payment.status === "partial_refunded") && !payment.refundRequestedAt &&
             (refundFor === payment.id
               ? <form className="inline-form" onSubmit={async (event) => {
                 event.preventDefault();
@@ -252,7 +255,7 @@ export function WalletView({ workspace, update, busy, requestedAmount }: { works
                 if (await update({ action: "requestRefund", paymentId: payment.id, reason }, { success: "환불을 요청했어요. 관리자 확인 후 처리돼요." })) setRefundFor("");
               }}><input name="reason" placeholder="환불 사유" maxLength={300} required /><button className="button outline compact" disabled={busy}>요청</button></form>
               : <button type="button" className="button outline compact" onClick={() => setRefundFor(payment.id)}>환불 요청</button>)}
-          {payment.receiptUrl && <a className="inline-link" href={payment.receiptUrl} target="_blank" rel="noreferrer">영수증</a>}
+          {payment.receiptUrl && <a className="inline-link" href={payment.receiptUrl} target="_blank" rel="noreferrer">영수증</a>}</div>
         </td>
       </tr>)}</tbody>
     </table></div> : <Empty icon={Receipt} title="결제 내역이 없어요" />)
@@ -266,6 +269,7 @@ export function WalletView({ workspace, update, busy, requestedAmount }: { works
           <td data-label="잔액">{krw(entry.balanceAfter)}<small className="block">예치 {krw(entry.heldAfter)}</small></td>
         </tr>)}</tbody>
       </table></div> : <Empty icon={WalletIcon} title="충전금 사용 내역이 없어요" />)}
+    {(tab === "ledger" ? ledger.length >= 100 : payments.length >= 50) && <p className="small-note">최근 {tab === "ledger" ? "사용 내역 100건" : "결제 50건"}을 표시해요. 이전 내역이 필요하면 문의하기로 알려 주세요.</p>}
     <p className="small-note">충전 정책(최소·최대 금액, 환불 기준)은 기획 시안이며 PG 계약과 약관 확정 후 조정돼요.</p>
   </>;
 }
@@ -283,7 +287,7 @@ function Catalog({ settings }: { settings: CatalogSetting[] }) {
       <button aria-pressed={mode === "single"} onClick={() => setMode("single")}>개별 광고</button>
       <button aria-pressed={mode === "package"} onClick={() => setMode("package")}>방송 패키지</button>
     </div>
-    {mode === "single" && <div className="filters scroll-x" aria-label="광고 목적">{["전체", "방송 유입", "사전 홍보", "콘텐츠", "구매 전환"].map((item) =>
+    {mode === "single" && <div className="filters scroll-x" aria-label="광고 목적">{["전체", ...new Set(offers.map((offer) => offer.category))].map((item) =>
       <button key={item} aria-pressed={category === item} onClick={() => setCategory(item)}>{item}</button>
     )}</div>}
     {visible.length ? <div className="cards-grid">{visible.map((offer) => <OfferCard key={offer.id} offer={offer} />)}</div>
@@ -298,6 +302,9 @@ function MembershipView({ workspace, update, busy }: { workspace: Workspace; upd
   const [confirm, setConfirm] = useState("");
   const plan = plans.find(({ id }) => id === confirm);
   const balance = wallet?.balance ?? 0;
+  const confirmation = useRef<HTMLElement>(null);
+  // 구매 확인은 요금제 목록 아래에 열리므로 바로 보이도록 이동한다.
+  useEffect(() => { if (confirm) confirmation.current?.scrollIntoView({ block: "center" }); }, [confirm]);
   return <>
     <Heading title="월정액 슬롯" description="정기 방송 횟수에 맞춰 광고 슬롯을 구매하고 방송 일정에 배정하세요. 결제에는 충전금을 사용해요." />
     {membership && <section className="membership-banner">
@@ -311,7 +318,7 @@ function MembershipView({ workspace, update, busy }: { workspace: Workspace; upd
       {user?.role === "seller" ? <button className="button soft full" disabled={busy || !!membership} onClick={() => setConfirm(item.id)}>{membership ? "이용 중" : "충전금으로 구매"}</button>
         : <Link href="/login?next=%2Fmembership" className="button soft full">로그인 후 이용</Link>}
     </article>)}</div> : <Empty icon={Ticket} title="현재 신규 구매 가능한 멤버십이 없어요" />}
-    {plan && !membership && <section className="card confirmation">
+    {plan && !membership && <section className="card confirmation" ref={confirmation}>
       <h2>{plan.name} 멤버십 구매</h2>
       <dl className="receipt">
         <div><dt>결제 금액</dt><dd>{krw(plan.price)}</dd></div>
@@ -362,7 +369,7 @@ function EditCampaign({ campaign, busy, update, onClose }: { campaign: Campaign;
 
 /* ---------------- 내 광고 ---------------- */
 
-function CampaignCard({ campaign, busy, update, readOnly }: { campaign: Campaign; busy: boolean; update: Update; readOnly: boolean }) {
+function CampaignCard({ campaign, busy, update, readOnly, detail = false }: { campaign: Campaign; busy: boolean; update: Update; readOnly: boolean; detail?: boolean }) {
   const [confirm, setConfirm] = useState(false);
   const [editing, setEditing] = useState(false);
   const metrics = [["clicks", "광고 클릭"], ["visits", "상품 방문"], ["orders", "구매 건수"], ["revenue", "구매 매출"]] as const;
@@ -391,7 +398,7 @@ function CampaignCard({ campaign, busy, update, readOnly }: { campaign: Campaign
       </div>
     </details>
     <div className="button-row">
-      <Link className="button soft compact" href={`/schedule?campaign=${campaign.id}`}>광고 상세</Link>
+      {!detail && <Link className="button soft compact" href={`/schedule?campaign=${campaign.id}`}>광고 상세</Link>}
       {!readOnly && campaign.status === "requested" && <button className="button soft compact" disabled={busy} onClick={() => { setConfirm(false); setEditing(!editing); }}>{editing ? "수정 닫기" : "신청 수정"}</button>}
       {!readOnly && campaign.status === "approved" && campaign.billing === "unpaid" && campaign.price !== null &&
         <button className="button primary compact" disabled={busy} onClick={() => update({ action: "payQuote", id: campaign.id }, { success: "견적 광고비를 예치했어요." })}>견적 {krw(campaign.price)} 충전금으로 결제</button>}
@@ -406,7 +413,7 @@ function CampaignCard({ campaign, busy, update, readOnly }: { campaign: Campaign
   </article>;
 }
 
-function Schedule({ workspace, update, busy, initialFilter, campaignId }: { workspace: Workspace; update: Update; busy: boolean; initialFilter?: string; campaignId?: string }) {
+function Schedule({ workspace, update, busy, reload, initialFilter, campaignId }: { workspace: Workspace; update: Update; busy: boolean; reload: () => void; initialFilter?: string; campaignId?: string }) {
   const [tab, setTab] = useState(initialFilter === "quote" ? "견적 결제 대기" : "전체");
   const [query, setQuery] = useState("");
   const filters = ["전체", "검수 대기", "견적 결제 대기", "승인", "예약 완료", "집행 중", "완료", "취소·반려"];
@@ -414,10 +421,10 @@ function Schedule({ workspace, update, busy, initialFilter, campaignId }: { work
   const selected = workspace.campaigns.find(({ id }) => id === campaignId);
   if (campaignId) return <>
     <Heading title="광고 상세" description="이 방송에 신청한 광고의 검수, 집행 기록과 등록된 성과를 확인하세요."><Link className="button soft" href="/schedule">전체 광고 보기</Link></Heading>
-    {selected ? <>
-      <CampaignCard campaign={selected} busy={busy} update={update} readOnly={Boolean(workspace.user?.agencyId)} />
-      <section className="card panel"><AdCampaignOperations campaignId={selected.id} /></section>
-    </> : <p>광고를 찾을 수 없어요.</p>}
+    {selected ? <div className="stack">
+      <CampaignCard campaign={selected} busy={busy} update={update} readOnly={Boolean(workspace.user?.agencyId)} detail />
+      <section className="card panel"><AdCampaignOperations campaignId={selected.id} version={selected.history[0]?.id} onSettled={reload} /></section>
+    </div> : <p>광고를 찾을 수 없어요.</p>}
   </>;
   const campaigns = workspace.campaigns.filter(({ status, billing, title, platform, offerName }) => {
     const matched = tab === "전체" || (tab === "견적 결제 대기" && status === "approved" && billing === "unpaid") ||
@@ -477,15 +484,24 @@ function Calculator() {
 const publicSections: Section[] = ["catalog", "calculator", "membership"];
 
 export function SellerCenter({ section, initialOffer, initialChannel, amount, filter, campaignId }: { section: Section; initialOffer?: string; initialChannel?: string; amount?: string; filter?: string; campaignId?: string }) {
-  const { workspace, loading, busy, error, notice, update } = useWorkspace();
+  const { workspace, loading, busy, error, notice, update, reload } = useWorkspace();
+  useHashScroll(!loading);
   const router = useRouter();
   const user = workspace.user;
-  const groups = useMemo(() => sellerNav(workspace), [workspace]);
+  const groups = useMemo<NavGroup[]>(() => {
+    const role = workspace.user?.role;
+    if (role !== "admin" && role !== "agency") return sellerNav(workspace);
+    return [{ title: "바로가기", items: [
+      role === "admin" ? { href: "/admin", name: "관리자 대시보드", short: "관리자", icon: House, mobile: true } : { href: "/agency", name: "에이전시 센터", short: "에이전시", icon: House, mobile: true },
+      { href: "/calculator", name: "효율 계산기", short: "계산기", icon: BarChart3, mobile: true },
+    ] }];
+  }, [workspace]);
   const isSeller = user?.role === "seller";
   const agencyTarget = section === "wallet" ? "/agency/wallet" : section === "apply" ? `/agency/apply${initialOffer ? `?offer=${encodeURIComponent(initialOffer)}` : ""}` : "/agency";
 
   let content: React.ReactNode;
   if (loading) content = <p className="loading" role="status">불러오는 중…</p>;
+  else if (section === "calculator") content = <Calculator />;
   else if (user?.role === "admin") content = <Empty icon={ClipboardList} title="최고관리자 계정으로 로그인되어 있어요"><Link href="/admin" className="button primary">관리자 대시보드로 이동</Link></Empty>;
   else if (user?.role === "agency") content = <Empty icon={ClipboardList} title="에이전시 계정으로 로그인되어 있어요"><Link href={agencyTarget} className="button primary">에이전시 센터로 이동</Link></Empty>;
   else if (user?.agencyId && (section === "wallet" || section === "apply" || section === "membership")) {
@@ -501,17 +517,16 @@ export function SellerCenter({ section, initialOffer, initialChannel, amount, fi
     {section === "catalog" && <Catalog settings={workspace.catalog} />}
     {section === "membership" && <MembershipView workspace={workspace} update={update} busy={busy} />}
     {section === "apply" && <Apply key={`${initialOffer ?? ""}:${initialChannel ?? ""}`} workspace={workspace} initialOffer={initialOffer} initialChannel={initialChannel} update={update} busy={busy} />}
-    {section === "schedule" && <Schedule key={filter} workspace={workspace} update={update} busy={busy} initialFilter={filter} campaignId={campaignId} />}
-    {section === "calculator" && <Calculator />}
+    {section === "schedule" && <Schedule key={filter} workspace={workspace} update={update} busy={busy} reload={reload} initialFilter={filter} campaignId={campaignId} />}
     {section === "profile" && isSeller && <SellerProfile user={user} update={update} busy={busy} />}
     {section === "channels" && <SellerChannels channels={workspace.channels} update={update} busy={busy} />}
   </>;
 
   return <AppShell
-    area="셀러 센터"
+    area={user?.role === "admin" ? "최고관리자" : user?.role === "agency" ? "에이전시" : "셀러 센터"}
     current={`/${section}`}
     groups={groups}
-    user={user && isSeller ? { ...user, roleLabel: "라이브셀러", profileHref: "/profile" } : null}
+    user={user && { ...user, roleLabel: isSeller ? "라이브셀러" : user.role === "agency" ? "에이전시" : "최고관리자", profileHref: isSeller ? "/profile" : user.role === "agency" ? "/agency/profile" : undefined }}
     headerExtra={isSeller && !user.agencyId ? <Link href="/wallet" className="balance-chip"><WalletIcon size={16} aria-hidden />{krw(workspace.wallet?.balance ?? 0)}</Link> : null}
     busy={busy}
     onSignOut={async () => { if (await update({ action: "signOut" }, { quiet: true })) router.push("/"); }}

@@ -81,7 +81,17 @@ export function saveAdRule(offerId: string, version: unknown, value: unknown, se
 }
 
 export function assetList(authorId: string): AdAsset[] {
-  return db().prepare("SELECT id,name,mime,length FROM ad_assets WHERE authorId=? ORDER BY createdAt DESC LIMIT 50").all(authorId) as AdAsset[];
+  return db().prepare("SELECT id,name,mime,length FROM ad_assets WHERE authorId=? ORDER BY createdAt DESC LIMIT 200").all(authorId) as AdAsset[];
+}
+
+/** 신청에 쓰지 않은 소재만 지워 저장 한도를 비운다. */
+export function deleteAsset(authorId: string, id: unknown) {
+  if (!isUuid(id)) throw new AdsError("삭제할 광고 소재를 선택해 주세요.");
+  transaction(() => {
+    if (!db().prepare("SELECT 1 FROM ad_assets WHERE id=? AND authorId=?").get(id, authorId)) throw new AdsError("광고 소재를 찾을 수 없어요.", 404);
+    if (db().prepare("SELECT 1 FROM ad_applications WHERE assetId=? LIMIT 1").get(id)) throw new AdsError("이미 광고 신청에 사용한 소재는 삭제할 수 없어요.", 409);
+    db().prepare("DELETE FROM ad_assets WHERE id=? AND authorId=?").run(id, authorId);
+  });
 }
 
 export function saveAsset(authorId: string, name: string, bytes: Uint8Array): AdAsset {

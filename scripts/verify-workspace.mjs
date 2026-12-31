@@ -300,7 +300,7 @@ async function verify(app, dataDir) {
   console.log("오래된 결제와 동시 환불, 문의·사이트 관리, 제한·재개 및 데이터 보존 검증 통과");
 }
 
-async function verifyAgency(app) {
+async function verifyAgency(app, dataDir) {
   const admin = client(app.base);
   const agency = client(app.base);
   const foreignAgency = client(app.base);
@@ -413,6 +413,41 @@ async function verifyAgency(app) {
   await admin.workspace({ action: "saveCatalog", id, price: null, agencyPrice: null, enabled: true });
   const bespoke = await direct.workspace({ ...draft(), title: "견적 전환 검증", offerId: id, expectedPrice: null, quantity: 2 });
   assert.equal(bespoke.campaigns.find(({ title }) => title === "견적 전환 검증").billing, "unpaid");
+
+  // 에이전시 이용 제한: 로그인과 새 셀러 초대가 막히고, 재개하면 충전금이 그대로 남아 있다.
+  const agencyId = overview.agencies.find(({ email }) => email === "agency-verification@example.test").id;
+  const before = (await agency.workspace()).wallet;
+  await direct.workspace({ action: "setSellerAccess", sellerId: agencyId, status: "suspended", reason: "권한 없음" }, 403);
+  await admin.workspace({ action: "setSellerAccess", sellerId: agencyId, status: "suspended", reason: "에이전시 제한 검증" });
+  assert.equal((await agency.workspace()).user, null);
+  await agency.workspace(auth("agency-verification@example.test", agencyFields.password), 403);
+  await guest.workspace({ ...memberFields, action: "signUp", inviteKey: created.agency.inviteKey, email: "suspended-invite@example.test" }, 400);
+  await admin.workspace({ action: "setSellerAccess", sellerId: agencyId, status: "restored", reason: "에이전시 재개 검증" });
+  assert.deepEqual((await agency.workspace(auth("agency-verification@example.test", agencyFields.password))).wallet, before);
+  assert.deepEqual((await admin.workspace()).admin.agencies.find(({ id: key }) => key === agencyId).accessHistory.map(({ action }) => action), ["restored", "suspended"]);
+
+  // 입금 기한이 지난 가상계좌: 만료 처리하고 새 입금을 막되, PG가 확인한 입금은 한 번만 적립한다.
+  const depositor = client(app.base);
+  await depositor.workspace({ ...memberFields, action: "signUp", email: "overdue-deposit@example.test" }, 201);
+  const overdue = await charge(depositor, "virtual_account", 30000);
+  const active = await charge(depositor, "virtual_account", 10000);
+  const sql = new DatabaseSync(join(dataDir, "liveboost.sqlite"));
+  try {
+    sql.exec("PRAGMA busy_timeout=3000");
+    for (const table of ["payments", "mock_pg_transactions"]) {
+      sql.prepare(`UPDATE ${table} SET virtualAccount=json_set(virtualAccount,'$.dueAt',?) WHERE orderId=?`).run(new Date(Date.now() - 1000).toISOString(), overdue.input.orderId);
+    }
+  } finally { sql.close(); }
+  const expired = await depositor.workspace();
+  assert.equal(expired.payments.find(({ orderId }) => orderId === overdue.input.orderId).status, "expired");
+  assert.equal(expired.payments.find(({ orderId }) => orderId === active.input.orderId).status, "waiting_deposit");
+  assert.equal(expired.wallet.balance, 0);
+  await depositor.request(mock, { action: "deposit", paymentKey: overdue.input.paymentKey }, 409);
+  const late = JSON.stringify({ type: "deposit_confirmed", paymentKey: overdue.input.paymentKey, orderId: overdue.input.orderId, amount: 30000 });
+  const lateHeaders = { "x-mockpg-signature": createHmac("sha256", webhookSecret).update(late).digest("hex") };
+  assert.equal((await depositor.request(webhook, late, 200, lateHeaders)).duplicate, undefined);
+  assert.equal((await depositor.request(webhook, late, 200, lateHeaders)).duplicate, true);
+  assert.equal((await depositor.workspace()).wallet.balance, 30000);
   console.log("랜덤 프로필과 초대 고정, 선택 코드·직접 등록, 매체 수량·셀러 개별가, 에이전시 선충전·집행·취소·회원 이력 검증 통과");
 }
 
@@ -672,7 +707,7 @@ try {
   app = await startApp(dataDir, true);
   await verifyNativeLogin(app.base);
   await verify(app, dataDir);
-  await verifyAgency(app);
+  await verifyAgency(app, dataDir);
   await verifyAdOperations(app);
   await app.stop();
   app = await startApp(dataDir, false);

@@ -381,7 +381,7 @@ function Payments({ data, busy, update, initialFilter }: { data: AdminData; busy
 function Ledger({ data }: { data: AdminData }) {
   const [type, setType] = useState<LedgerType | "all">("all");
   const [query, setQuery] = useState("");
-  const visible = data.ledger.filter((entry) => (type === "all" || entry.type === type) && matches(query, entry.sellerName, entry.memo));
+  const visible = data.ledger.filter((entry) => (type === "all" || entry.type === type) && matches(query.trim(), entry.sellerName, entry.memo));
   return <>
     <Heading title="충전금 원장" description="충전, 광고비 예치·확정 등 충전금 변동을 추적하고 정산과 회계 대사에 활용하세요." />
     <div className="toolbar">
@@ -402,6 +402,7 @@ function Ledger({ data }: { data: AdminData }) {
         <td data-label="처리자">{entry.actor}</td>
       </tr>)}</tbody>
     </table></div> : <Empty icon={BookOpenCheck} title="원장 기록이 없어요" />}
+    {data.ledger.length >= 300 && <p className="small-note">최근 300건을 표시해요. 회원별 전체 기록은 회원 상세에서 확인하세요.</p>}
   </>;
 }
 
@@ -575,7 +576,7 @@ export function AdminCenter({ tab, filter, sellerId, memberId }: { tab: AdminTab
     {tab === "products" && <Products settings={workspace.catalog} busy={busy} update={update} />}
     {tab === "integrations" && <Integrations data={data} />}
     {tab === "site" && <WebsiteSettings />}
-    {tab === "inquiries" && <InquiryAdmin />}
+    {tab === "inquiries" && <InquiryAdmin onChanged={reload} />}
   </>;
 
   return <AppShell

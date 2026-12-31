@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { CheckCircle2, CreditCard, Landmark, Loader2, XCircle } from "lucide-react";
 import { paymentMethodLabel, type PaymentMethod } from "@/lib/payments/gateway";
+import { requestJson } from "@/lib/request";
 import { Brand } from "./brand";
 import { krw, workspaceAction } from "./ui";
 
@@ -15,19 +16,15 @@ export function MockCheckout({ token }: { token: string }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    fetch(`/api/mock-pg?token=${encodeURIComponent(token)}`).then(async (response) => {
-      const body = await response.json();
-      if (!response.ok) throw new Error(body.error);
-      setInfo(body);
-    }).catch((failure) => setError(failure.message || "결제창을 열 수 없어요."));
+    requestJson<Info>(`/api/mock-pg?token=${encodeURIComponent(token)}`, undefined, "결제창을 열 수 없어요.").then(setInfo).catch((failure) => setError(failure.message));
   }, [token]);
 
   async function decide(decision: "approve" | "fail" | "cancel") {
     setBusy(true);
-    const response = await fetch("/api/mock-pg", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token, decision }) });
-    const body = await response.json();
-    if (!response.ok) { setError(body.error); setBusy(false); return; }
-    window.location.replace(body.redirect);
+    try {
+      const { redirect } = await requestJson<{ redirect: string }>("/api/mock-pg", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token, decision }) });
+      window.location.replace(redirect);
+    } catch (failure) { setError((failure as Error).message); setBusy(false); }
   }
 
   return <div className="pay-screen">

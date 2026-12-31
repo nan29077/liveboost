@@ -3,9 +3,14 @@ import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { GuidePage } from "@/components/product-guide";
 import { adProductGuide } from "@/lib/ad-products";
-import { currentCatalog, number, offerPrice } from "@/lib/catalog";
+import { currentCatalog, findOffer, number, offerPrice } from "@/lib/catalog";
 import { catalogSettings } from "@/lib/catalog-store";
 import { withHostData } from "@/lib/preview";
+
+export async function generateMetadata({ params }: { params: Promise<{ category: string; offer: string }> }) {
+  const offer = findOffer((await params).offer);
+  return offer ? { title: offer.name, description: offer.description } : {};
+}
 
 export default async function AdProductPage({ params }: { params: Promise<{ category: string; offer: string }> }) {
   const { category, offer: id } = await params;
@@ -24,7 +29,7 @@ export default async function AdProductPage({ params }: { params: Promise<{ cate
           <div><dt>노출 형식</dt><dd>{guide.format}</dd></div>
           <div><dt>노출 예시</dt><dd>{guide.example}</dd></div>
           <div><dt>과금 방식</dt><dd>{guide.billing}</dd></div>
-          <div><dt>가격 및 수량</dt><dd>{offer.enabled ? `${offerPrice(offer)} · ${number(offer.minQuantity)}~${number(offer.maxQuantity)}` : offer.consultation ? "상담 접수 · 집행 조건 협의" : "신청 일시중지"}</dd></div>
+          <div><dt>가격 및 수량</dt><dd>{offer.enabled ? `${offerPrice(offer)} · ${offer.minQuantity === offer.maxQuantity ? number(offer.minQuantity) : `${number(offer.minQuantity)}~${number(offer.maxQuantity)}`}개` : offer.consultation ? "상담 접수 · 집행 조건 협의" : "신청 일시중지"}</dd></div>
           <div><dt>추천 대상</dt><dd>{guide.audience}</dd></div>
           <div><dt>확인할 성과 지표</dt><dd>{guide.metrics}</dd></div>
         </dl>

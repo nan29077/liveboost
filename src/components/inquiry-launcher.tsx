@@ -58,12 +58,31 @@ export function InquiryLauncher() {
     void refreshInbox().catch(() => {});
   }
 
+  // 다른 화면의 상담 버튼(commandfor)으로 열어도 문의하기 버튼과 똑같이 준비하고, 이 기능이 없는 브라우저에서도 열리게 한다.
+  const openRef = useRef(open);
+  openRef.current = open;
+  useEffect(() => {
+    function openFromPage(event: MouseEvent) {
+      if (event.defaultPrevented || !(event.target instanceof Element)) return;
+      if (!event.target.closest(`[commandfor="${inquiryDialogId}"][command="show-modal"]`)) return;
+      event.preventDefault();
+      openRef.current();
+    }
+    document.addEventListener("click", openFromPage);
+    return () => document.removeEventListener("click", openFromPage);
+  }, []);
+
   async function run(task: () => Promise<void>) {
     resetFeedback();
     setBusy(true);
     try { await task(); }
     catch (failure) { setError(failure instanceof Error ? failure.message : "잠시 후 다시 시도해 주세요."); }
     finally { setBusy(false); }
+  }
+
+  function openInbox() {
+    go("inbox");
+    void run(() => refreshInbox().then(() => {}));
   }
 
   function showThread(item: Inquiry, code = "") {
@@ -114,7 +133,10 @@ export function InquiryLauncher() {
     }}>
       <section className="inquiry-dialog-panel">
         <header className="inquiry-header">
-          {view !== "home" && <button className="icon-button" type="button" aria-label="문의 홈" disabled={busy} onClick={() => go(view === "thread" ? "inbox" : "home")}><ArrowLeft size={20} aria-hidden /></button>}
+          {view !== "home" && <button className="icon-button" type="button" aria-label="문의 홈" disabled={busy} onClick={() => {
+            if (view === "thread") openInbox();
+            else go("home");
+          }}><ArrowLeft size={20} aria-hidden /></button>}
           <div><span>라이브부스트 고객지원</span><h2 id="inquiry-heading">{view === "new" ? "새 문의" : view === "inbox" ? "내 문의 · 접수 조회" : view === "thread" ? "문의 내역" : "방송 광고가 궁금하신가요?"}</h2></div>
           <button className="icon-button" disabled={busy} type="button" aria-label="문의 닫기" {...{ commandfor: inquiryDialogId, command: "close" }}
             onClick={(event) => { event.preventDefault(); dialog.current?.close(); }}><X size={20} aria-hidden /></button>
@@ -125,7 +147,7 @@ export function InquiryLauncher() {
           {view === "home" && <>
             <div className="inquiry-shortcuts">
               <button type="button" className="inquiry-shortcut" onClick={() => go("new")}><LifeBuoy size={24} aria-hidden /><strong>새 문의 남기기</strong><span>광고, 결제, 계정 이용 문의</span></button>
-              <button type="button" className="inquiry-shortcut" onClick={() => { go("inbox"); void run(() => refreshInbox().then(() => {})); }}><Search size={24} aria-hidden /><strong>답변 확인하기</strong><span>내 문의나 접수 코드 조회</span></button>
+              <button type="button" className="inquiry-shortcut" onClick={openInbox}><Search size={24} aria-hidden /><strong>답변 확인하기</strong><span>내 문의나 접수 코드 조회</span></button>
             </div>
             <section className="inquiry-faq" aria-label="자주 묻는 질문">
               <h3>자주 묻는 질문</h3>

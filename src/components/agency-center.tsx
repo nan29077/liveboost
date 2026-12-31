@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
-import { Building2, CalendarDays, Copy, House, Plus, Share2, UserRound, Users, Wallet } from "lucide-react";
+import { Building2, CalendarDays, Copy, House, Plus, Search, Share2, UserRound, Users, Wallet } from "lucide-react";
 import { agencyCommission, billingLabel, statusLabel, type AgencyTab, type Campaign, type Status, type Workspace } from "@/lib/workspace";
 import { PlatformOptions } from "./account";
 import { Avatar } from "./avatar";
@@ -13,7 +13,7 @@ import { SellerProfile } from "./seller-settings";
 import { WalletView } from "./seller-center";
 import { Apply } from "./ad-application";
 import { AdCampaignOperations } from "./ad-campaign-operations";
-import { Empty, fullDate, Heading, krw, Notices, Stat, useWorkspace, type Update } from "./ui";
+import { Empty, fullDate, Heading, krw, Notices, Stat, useHashScroll, useWorkspace, type Update } from "./ui";
 
 const groups: NavGroup[] = [
   { title: "에이전시", items: [
@@ -86,7 +86,7 @@ function Members({ agency, siteUrl, busy, update }: { agency: NonNullable<Worksp
       <button className="button primary" disabled={busy || !selected.length}>소속 셀러 등록</button>
     </form>}
     <div className="list-heading"><h2>소속 셀러 {agency.sellers.length}명</h2>
-      <label className="search-box"><span className="sr-only">소속 셀러 검색</span><input type="search" placeholder="이름·이메일 검색" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
+      <label className="search-box"><Search size={17} aria-hidden /><span className="sr-only">소속 셀러 검색</span><input type="search" placeholder="이름·이메일 검색" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
     </div>
     <div className="cards-grid member-cards">{results.map((seller) => <article className="card panel stack" key={seller.id}>
       <div className="member-title"><Avatar id={seller.avatar} /><div><h3>{seller.name}</h3><p>{seller.email}</p></div></div>
@@ -115,7 +115,7 @@ const agencyActions: Partial<Record<Status, { status: Status; label: string }[]>
   live: [{ status: "completed", label: "집행 완료" }],
 };
 
-function AgencyCampaign({ item, busy, update }: { item: Campaign; busy: boolean; update: Update }) {
+function AgencyCampaign({ item, busy, update, detail = false }: { item: Campaign; busy: boolean; update: Update; detail?: boolean }) {
   const [pending, setPending] = useState<{ status: Status; label: string } | null>(null);
   const commission = agencyCommission(item);
   const rate = item.price ? commission / item.price * 100 : 0;
@@ -131,17 +131,19 @@ function AgencyCampaign({ item, busy, update }: { item: Campaign; busy: boolean;
       <a href={item.channelUrl} className="inline-link" target="_blank" rel="noreferrer">방송 링크</a>
       {item.creativeUrl && <a href={item.creativeUrl} className="inline-link" target="_blank" rel="noreferrer">광고 소재</a>}
       <dl className="metrics">
-        <div><dt>광고 클릭</dt><dd>{item.clicks ?? "미등록"}</dd></div>
-        <div><dt>상품 방문</dt><dd>{item.visits ?? "미등록"}</dd></div>
-        <div><dt>구매 건수</dt><dd>{item.orders ?? "미등록"}</dd></div>
+        <div><dt>광고 클릭</dt><dd>{item.clicks?.toLocaleString("ko-KR") ?? "미등록"}</dd></div>
+        <div><dt>상품 방문</dt><dd>{item.visits?.toLocaleString("ko-KR") ?? "미등록"}</dd></div>
+        <div><dt>구매 건수</dt><dd>{item.orders?.toLocaleString("ko-KR") ?? "미등록"}</dd></div>
         <div><dt>구매 매출</dt><dd>{item.revenue === null ? "미등록" : krw(item.revenue)}</dd></div>
       </dl>
       <CampaignHistory campaign={item} />
     </div></details>
     <div className="button-row">
-      <Link className="button soft compact" href={`/agency/campaigns?campaign=${item.id}`}>광고 상세</Link>
-      {agencyActions[item.status]?.map((action) => <button key={action.status} className="button soft compact" disabled={busy} onClick={() => setPending(action)}>{action.label}</button>)}
+      {!detail && <Link className="button soft compact" href={`/agency/campaigns?campaign=${item.id}`}>광고 상세</Link>}
+      {agencyActions[item.status]?.map((action) => <button key={action.status} className={`button compact ${action.status === "cancelled" ? "outline" : "soft"}`}
+        disabled={busy || (action.status === "scheduled" && item.startsAt <= new Date().toISOString())} onClick={() => setPending(action)}>{action.label}</button>)}
     </div>
+    {item.status === "approved" && item.startsAt <= new Date().toISOString() && <p className="subtle">방송 시작 시각이 지나 매체를 예약할 수 없어요. 광고를 취소하면 예치금이 반환돼요.</p>}
     {pending && <div className="summary-box">
       <strong>{pending.label} 처리할까요?</strong>
       {pending.status === "live" && <p>수동 집행 광고비는 예치 상태를 유지하고 운영자가 종료 후 정산해요.</p>}
@@ -172,7 +174,7 @@ function AgencyCampaigns({ workspace, busy, update }: { workspace: Workspace; bu
       <label className="inline-select">집행 상태<select value={filter} onChange={(event) => setFilter(event.target.value)}>
         <option value="">전체</option>{Object.entries(statusLabel).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
       </select></label>
-      <label className="search-box"><span className="sr-only">광고 검색</span><input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="방송·셀러·상품 검색" /></label>
+      <label className="search-box"><Search size={17} aria-hidden /><span className="sr-only">광고 검색</span><input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="방송·셀러·상품 검색" /></label>
     </div>
     <div className="stats-grid three">
       <Stat icon={Wallet} label="확정 광고비" value={krw(paid)} />
@@ -185,7 +187,8 @@ function AgencyCampaigns({ workspace, busy, update }: { workspace: Workspace; bu
 }
 
 export function AgencyCenter({ tab, siteUrl, amount, offer, campaignId }: { tab: AgencyTab; siteUrl: string; amount?: string; offer?: string; campaignId?: string }) {
-  const { workspace, loading, busy, error, notice, update } = useWorkspace();
+  const { workspace, loading, busy, error, notice, update, reload } = useWorkspace();
+  useHashScroll(!loading);
   const user = workspace.user?.role === "agency" ? workspace.user : null;
   const router = useRouter();
   const current = tab === "overview" ? "/agency" : `/agency/${tab}`;
@@ -221,10 +224,10 @@ export function AgencyCenter({ tab, siteUrl, amount, offer, campaignId }: { tab:
       {tab === "apply" && <Apply workspace={workspace} initialOffer={offer} update={update} busy={busy} />}
       {tab === "campaigns" && (campaignId ? <>
         <Heading title="광고 상세" description="이 셀러의 방송 광고 일정과 집행 기록을 확인하세요."><Link className="button soft" href="/agency/campaigns">전체 광고 보기</Link></Heading>
-        {selected ? <>
-          <AgencyCampaign item={selected} update={update} busy={busy} />
-          <section className="card panel"><AdCampaignOperations campaignId={selected.id} /></section>
-        </> : <p>광고를 찾을 수 없어요.</p>}
+        {selected ? <div className="stack">
+          <AgencyCampaign item={selected} update={update} busy={busy} detail />
+          <section className="card panel"><AdCampaignOperations campaignId={selected.id} version={selected.history[0]?.id} onSettled={reload} /></section>
+        </div> : <p>광고를 찾을 수 없어요.</p>}
       </> : <AgencyCampaigns workspace={workspace} update={update} busy={busy} />)}
       {tab === "wallet" && <WalletView workspace={workspace} update={update} busy={busy} requestedAmount={amount} />}
       {tab === "profile" && <SellerProfile user={user} update={update} busy={busy} />}

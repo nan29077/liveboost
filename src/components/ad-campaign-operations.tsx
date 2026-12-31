@@ -10,18 +10,20 @@ import { dateTime, fmt, krw } from "./ui";
 const metricEntries = Object.entries(adMetrics) as [keyof typeof adMetrics, string][];
 const modeLabels = { mock: "MOCK · 테스트용", manual: "MANUAL · 수동 집행", live: "LIVE API · 조회" };
 
-export function AdCampaignOperations({ campaignId, admin = false, onSettled }: {
+export function AdCampaignOperations({ campaignId, version, admin = false, onSettled }: {
+  /** 신청 내용이나 상태가 바뀌면 값이 달라져 집행 기록을 다시 불러온다 */
+  version?: number;
   campaignId: string; admin?: boolean; onSettled?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   return <details className="stack" onToggle={(event) => setOpen(event.currentTarget.open)}>
     <summary>{admin ? "집행 항목 · 연동 기록 · 최종 정산" : "신청서와 광고별 집행 성과"}</summary>
-    {open && <AdResult {...{ campaignId, admin, onSettled }} />}
+    {open && <AdResult {...{ campaignId, version, admin, onSettled }} />}
   </details>;
 }
 
-function AdResult({ campaignId, admin, onSettled }: {
-  campaignId: string; admin: boolean; onSettled?: () => void;
+function AdResult({ campaignId, version, admin, onSettled }: {
+  campaignId: string; version?: number; admin: boolean; onSettled?: () => void;
 }) {
   const [result, setResult] = useState<CampaignAdView | null>();
   const [busy, setBusy] = useState(false);
@@ -35,7 +37,7 @@ function AdResult({ campaignId, admin, onSettled }: {
       .then(({ campaign }) => setResult(campaign))
       .catch((failure) => { if (!controller.signal.aborted) setError(failure.message); });
     return () => controller.abort();
-  }, [campaignId, revision]);
+  }, [campaignId, version, revision]);
 
   async function update(action: string, data: Record<string, unknown>) {
     setBusy(true);
@@ -45,7 +47,7 @@ function AdResult({ campaignId, admin, onSettled }: {
       const { campaign } = await adRequest<{ campaign: CampaignAdView }>("", adJson({ action, campaign: campaignId, key: crypto.randomUUID(), ...data }));
       setResult(campaign);
       setNotice(action === "settle" ? "정산을 확정했어요." : action === "revise" ? "수정한 신청서를 제출했어요." : "집행 정보를 갱신했어요.");
-      if (action === "settle") onSettled?.();
+      if (action === "settle" || action === "revise") onSettled?.();
     } catch (failure) { setError((failure as Error).message); setRevision((value) => value + 1); }
     finally { setBusy(false); }
   }

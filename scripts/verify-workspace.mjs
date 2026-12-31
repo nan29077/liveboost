@@ -526,6 +526,20 @@ async function verifyAdOperations(app) {
   await admin.workspace({ action: "changeStatus", id: brandId, status: "rejected", memo: "외부 취소 확인" });
   assert.equal((await seller.workspace()).wallet.held, 0);
   assert.doesNotMatch(JSON.stringify((await seller.request(`${ads}?campaign=${brandId}`)).campaign), /987654|internal-brand-code|SCREENING|configuration/);
+  // 신청에 쓴 소재는 지울 수 없고, 쓰지 않은 소재는 올린 계정만 지울 수 있다.
+  const spare = (await (await seller.media(`${ads}?filename=spare.png`, {
+    method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMB/6Xja9kAAAAASUVORK5CYII=", "base64"),
+  })).json()).asset;
+  await seller.request(ads, { action: "deleteAsset", asset: asset.id }, 409);
+  await other.request(ads, { action: "deleteAsset", asset: spare.id }, 404);
+  assert.deepEqual((await seller.request(ads, { action: "deleteAsset", asset: spare.id })).assets.map(({ id }) => id), [asset.id]);
+  // 시작 일시를 희망 종료 일시 이후로 바꿀 수 없다.
+  await admin.workspace({ action: "saveCatalog", id: "time", price: 5000, enabled: true });
+  const timed = await seller.workspace({ ...draft(), offerId: "time", application: { version: 1, answers: { endTime: at(3), placement: "메인 지면" } } });
+  const timedCampaign = timed.campaigns.find(({ id }) => id === timed.result.campaignId);
+  const move = (startsAt, expected) => seller.workspace({ ...draft(), action: "updateCampaign", id: timedCampaign.id, expectedRevision: timedCampaign.history[0].id, startsAt }, expected);
+  await move(at(4), 409);
+  await move(at(2));
   console.log("상품 상세와 버전별 양식, 임시 저장·소재 접근 제한, 패키지 부분 집행·단일 정산 검증 통과");
 }
 

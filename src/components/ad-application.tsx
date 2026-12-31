@@ -60,6 +60,7 @@ function Wizard({ workspace, offerId, offer, initialChannel, update, busy }: Pro
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [pending, setPending] = useState(false);
+  const [removing, setRemoving] = useState(false);
   const [managedChannels, setManagedChannels] = useState<Channel[]>([]);
   const key = useRef<string | undefined>(undefined);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -78,15 +79,19 @@ function Wizard({ workspace, offerId, offer, initialChannel, update, busy }: Pro
       setAssets(data.assets);
       if (data.draft) {
         const { version, step, answers, values, assetId, requestKey } = data.draft;
-        setValues((current) => ({ ...current, ...values }));
+        // "이 채널로 광고 신청"으로 들어왔다면 저장한 초안보다 방금 고른 채널을 우선한다.
+        const chosen = workspace.channels.find(({ id }) => id === initialChannel);
+        setValues((current) => ({ ...current, ...values, ...(chosen ? { platform: chosen.platform, otherPlatform: chosen.otherPlatform, channelUrl: chosen.url } : {}) }));
         setAnswers(answers);
-        setAssetId(assetId ?? "");
+        setAssetId(data.assets.some(({ id }) => id === assetId) ? assetId! : "");
         setStep(version === data.form.version ? Math.min(step, data.form.steps.length + 4) : 0);
         key.current = requestKey;
         setMessage(version === data.form.version ? "임시 저장한 신청서를 불러왔어요." : "이전 입력을 불러왔어요. 변경된 양식을 처음부터 확인해 주세요.");
       }
     }).catch((failure) => { if (!controller.signal.aborted) setError(failure.message); });
     return () => controller.abort();
+    // 채널 목록은 신청서를 처음 열 때의 값만 사용한다.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [offerId]);
 
   useEffect(() => {
@@ -152,6 +157,8 @@ function Wizard({ workspace, offerId, offer, initialChannel, update, busy }: Pro
   function move(next: number) {
     setStep(next);
     setError("");
+    setMessage("");
+    setRemoving(false);
     requestAnimationFrame(() => { heading.current?.focus(); heading.current?.scrollIntoView({ block: "nearest" }); });
   }
 
@@ -209,6 +216,18 @@ function Wizard({ workspace, offerId, offer, initialChannel, update, busy }: Pro
     finally { setPending(false); }
   }
 
+  async function removeAsset() {
+    setPending(true);
+    setError("");
+    try {
+      const { assets } = await adRequest<{ assets: AdAsset[] }>("", adJson({ action: "deleteAsset", asset: assetId }));
+      setAssets(assets);
+      setAssetId("");
+      setMessage("저장한 소재를 삭제했어요.");
+    } catch (failure) { setError((failure as Error).message); }
+    finally { setPending(false); setRemoving(false); }
+  }
+
   return <form className="form-columns" onSubmit={advance} noValidate>
     <section className="card form-card stack" aria-label="광고 신청 단계">
       <div className="panel-head"><h2 ref={heading} tabIndex={-1}>{steps[step]}</h2><span className="subtle">{step + 1} / {steps.length}단계</span></div>
@@ -243,9 +262,13 @@ function Wizard({ workspace, offerId, offer, initialChannel, update, busy }: Pro
       {step === material && <>
         <p className="subtle">라이브부스트 접수 기준 · {config.form.assetKinds.map((kind) => kind === "image" ? "PNG, JPG, WEBP" : "MP4").join(" / ")} · 최대 {config.form.assetLimitMb}MB</p>
         <label>광고 소재 파일<input type="file" accept={config.form.assetKinds.map((kind) => kind === "image" ? "image/png,image/jpeg,image/webp" : "video/mp4").join(",")} disabled={pending} onChange={(event) => void upload(event.target.files?.[0])} /></label>
-        {assets.length > 0 && <label>등록한 소재 다시 쓰기<select value={assetId} onChange={(event) => setAssetId(event.target.value)}>
+        {assets.length > 0 && <label>등록한 소재 다시 쓰기<select value={assetId} onChange={(event) => { setAssetId(event.target.value); setRemoving(false); }}>
           <option value="">파일 없음</option>{assets.map((asset) => <option key={asset.id} value={asset.id}>{asset.name}</option>)}
         </select></label>}
+        {selectedAsset && (removing ? <div className="summary-box stack"><strong>이 소재 파일을 삭제할까요?</strong><p>삭제한 파일은 되돌릴 수 없어요. 이미 신청에 사용한 소재는 삭제되지 않아요.</p>
+          <div className="button-row"><button type="button" className="button primary compact" disabled={pending} onClick={() => void removeAsset()}>소재 삭제</button>
+            <button type="button" className="button outline compact" onClick={() => setRemoving(false)}>돌아가기</button></div></div>
+          : <div className="button-row"><button type="button" className="button outline compact" disabled={pending} onClick={() => setRemoving(true)}>선택한 소재 삭제</button></div>)}
         <label>외부 광고 소재 링크 <small>선택</small><input type="url" value={values.creativeUrl} onChange={(event) => set("creativeUrl", event.target.value)} maxLength={2048} placeholder="https://" /></label>
         {validHttps(values.creativeUrl) && <a className="inline-link" href={values.creativeUrl} target="_blank" rel="noreferrer">소재 링크 미리보기</a>}
       </>}
@@ -264,7 +287,7 @@ function Wizard({ workspace, offerId, offer, initialChannel, update, busy }: Pro
         <div><dt>시작 일시</dt><dd>{values.startsAt.replace("T", " ")} (한국 시간)</dd></div>
         <div><dt>랜딩 URL</dt><dd style={{ overflowWrap: "anywhere" }}>{values.channelUrl}</dd></div>
         {offer?.includes && <div><dt>패키지 구성</dt><dd>{offer.includes.join(", ")}</dd></div>}
-        {recipe.flatMap(({ fields }) => fields).filter(({ key }) => answers[key]).map(({ key }) => <div key={key}><dt>{adFields[key].label}</dt><dd style={{ overflowWrap: "anywhere" }}>{answers[key]}</dd></div>)}
+        {recipe.flatMap(({ fields }) => fields).filter(({ key }) => answers[key]).map(({ key }) => <div key={key}><dt>{adFields[key].label}</dt><dd style={{ overflowWrap: "anywhere" }}>{key === "endTime" ? answers[key]?.replace("T", " ") : answers[key]}</dd></div>)}
         {values.notes && <div><dt>요청 사항</dt><dd>{values.notes}</dd></div>}
       </dl>}
       {error && <p className="form-error" role="alert">{error}</p>}

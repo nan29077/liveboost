@@ -307,3 +307,22 @@
   .mobile-bar .brand { font-size: 1rem; }
   .mobile-bar-extra { gap: .2rem; }
 }
+
+/* 2026-12-31 전체 점검: 좁은 화면 넘침과 간격 보정 */
+.mini-ledger { grid-template-columns: minmax(0, 1fr); }
+.mini-ledger b { flex: none; }
+.alert-strip svg { flex: none; }
+.form-card + .form-columns { margin-top: 1rem; }
+.form-card progress { accent-color: var(--primary); }
+.receipt dt { flex: none; max-width: 55%; }
+.stack > .status { justify-self: start; }
+.data-table td > .button-row { align-items: center; }
+#history, #ledger, .plan-card { scroll-margin-top: 90px; }
+@media (max-width: 760px) {
+  /* 14일 차트는 날짜가 겹치지 않게 하나씩 건너 표시한다. */
+  .bars-plot:has(.bars-col:nth-child(8)) .bars-x { overflow: visible; }
+  .bars-plot:has(.bars-col:nth-child(8)) .bars-col:nth-last-child(even) .bars-x { visibility: hidden; }
+}
+@media (max-width: 430px) {
+  .auth-form-wrap .field-pair { grid-template-columns: minmax(0, 1fr); }
+}

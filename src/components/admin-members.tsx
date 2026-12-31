@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
-import { Building2 } from "lucide-react";
+import { Building2, Search } from "lucide-react";
 import { offers, packages } from "@/lib/catalog";
 import { agencyCommission, billingLabel, ledgerLabel, ledgerSign, paymentStatusLabel, statusLabel, type AccountActivity, type AgencySummary, type SellerSummary } from "@/lib/workspace";
 import { Avatar } from "./avatar";
@@ -23,7 +23,7 @@ export function Agencies({ agencies }: { agencies: AgencySummary[] }) {
     <Heading title="에이전시 관리" description="에이전시가 지원하는 셀러와 방송 광고 집행 현황을 확인하고 충전금과 수수료를 관리하세요." />
     <MemberTabs agency />
     <div className="toolbar"><span>전체 {agencies.length}개</span>
-      <label className="search-box"><span className="sr-only">에이전시 검색</span><input type="search" placeholder="이름·이메일·코드 검색" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
+      <label className="search-box"><Search size={17} aria-hidden /><span className="sr-only">에이전시 검색</span><input type="search" placeholder="이름·이메일·코드 검색" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
     </div>
     <div className="cards-grid member-cards">{visible.map((agency) => <article key={agency.id} className="card panel stack">
       <div className="member-title"><Avatar id={agency.avatar} /><div><h2>{agency.name}</h2><p>{agency.email}</p></div></div>

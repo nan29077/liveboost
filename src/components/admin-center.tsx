@@ -120,6 +120,8 @@ function AdminCampaign({ campaign, busy, update, reload }: { campaign: Campaign;
   const [metric, setMetric] = useState(false);
   const metrics = [["clicks", "광고 클릭"], ["visits", "상품 방문"], ["orders", "구매 건수"], ["revenue", "구매 매출"]] as const;
   const needsPrice = pending?.[0] === "approved" && campaign.billing === "unpaid";
+  const started = campaign.startsAt <= new Date().toISOString();
+  const minPrice = Math.max(1000, (campaign.unitCost ?? 0) * (campaign.quantity ?? 1));
   const needsMemo = pending?.[0] === "rejected" || pending?.[0] === "cancelled";
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -158,18 +160,20 @@ function AdminCampaign({ campaign, busy, update, reload }: { campaign: Campaign;
     <AdCampaignOperations key={campaign.history[0]?.id} campaignId={campaign.id} admin onSettled={reload} />
     <div className="button-row">
       {(steps[campaign.status] ?? []).map(([status, label]) => {
-        const blocked = status === "scheduled" && (campaign.billing === "unpaid" || campaign.startsAt <= new Date().toISOString());
+        const blocked = status === "scheduled" && campaign.billing === "unpaid" || (status === "approved" || status === "scheduled") && started;
         return <button key={status} disabled={busy || blocked} title={blocked ? "결제와 방송 시각을 확인해 주세요" : undefined}
           className={`button compact ${status === "rejected" || status === "cancelled" ? "outline" : "soft"}`} onClick={() => setPending([status, label])}>{label}</button>;
       })}
-      {campaign.status === "approved" && campaign.billing === "unpaid" && <span className="subtle small">셀러 견적 결제 대기</span>}
+      {campaign.status === "approved" && campaign.billing === "unpaid" && !started && <span className="subtle small">셀러 견적 결제 대기</span>}
       {(campaign.status === "live" || campaign.status === "completed") && <button className="button soft compact" onClick={() => setMetric(!metric)}>{metric ? "성과 입력 닫기" : "성과 입력"}</button>}
     </div>
+    {started && (campaign.status === "requested" || campaign.status === "approved") &&
+      <p className="subtle small">방송 시작 시각이 지나 {campaign.status === "requested" ? "승인할 수 없어요. 반려하거나 일정 수정을 요청해 주세요." : `매체를 예약할 수 없어요. ${campaign.billing === "held" ? "취소하면 예치금이 반환돼요." : "광고를 취소해 주세요."}`}</p>}
     {pending && <form className="summary-box stack" onSubmit={submit}>
       <strong>{pending[1]}할까요?</strong>
       {pending[0] === "live" && campaign.billing === "held" && <span>수동·리포트 연동 광고는 집행 후 원가를 확인하고 최종 정산해요.</span>}
       {needsMemo && campaign.billing === "held" && <span>예치금 {krw(campaign.chargedAmount)}이 {campaign.payerId ? "에이전시" : "셀러"} 충전금으로 반환돼요.</span>}
-      {needsPrice && <label>견적 광고비 (원)<input name="price" type="number" min={1000} max={100000000} step={1} required placeholder="예: 300000" /></label>}
+      {needsPrice && <label>견적 광고비 (원)<input name="price" type="number" min={minPrice} max={100000000} step={1} required placeholder="예: 300000" /></label>}
       <label>{needsMemo ? "사유 (셀러에게 표시)" : "관리자 메모 (선택)"}<input name="memo" maxLength={300} required={needsMemo} /></label>
       <div className="button-row"><button className="button primary compact" disabled={busy}>확인</button><button type="button" className="button outline compact" onClick={() => setPending(null)}>돌아가기</button></div>
     </form>}

@@ -97,14 +97,15 @@ export async function confirmCharge(owner: Owner, input: Record<string, unknown>
   }
   return transaction(() => {
     const fresh = paymentBy("id", payment.id)!;
-    if (fresh.status !== "ready") return fresh.status;
+    // PG가 승인한 결제는 그사이 만료·실패로 바뀌었어도 반영한다. 이미 처리된 결제만 건너뛴다.
+    if (!["ready", "expired", "failed"].includes(fresh.status)) return fresh.status;
     const now = nowIso();
     if (result.status === "paid") {
-      db().prepare("UPDATE payments SET status = 'paid', paymentKey = ?, approvedAt = ?, receiptUrl = ?, updatedAt = ? WHERE id = ?")
+      db().prepare("UPDATE payments SET status = 'paid', failReason = '', paymentKey = ?, approvedAt = ?, receiptUrl = ?, updatedAt = ? WHERE id = ?")
         .run(result.paymentKey, result.approvedAt, result.receiptUrl, now, payment.id);
       wallet.charge(owner.id, payment.amount, { refType: "payment", refId: payment.id, memo: `${paymentMethodLabel[payment.method as PaymentMethod]} 충전 (${order})`, actor: owner.name });
     } else {
-      db().prepare("UPDATE payments SET status = 'waiting_deposit', paymentKey = ?, virtualAccount = ?, updatedAt = ? WHERE id = ?")
+      db().prepare("UPDATE payments SET status = 'waiting_deposit', failReason = '', paymentKey = ?, virtualAccount = ?, updatedAt = ? WHERE id = ?")
         .run(result.paymentKey, JSON.stringify(result.virtualAccount), now, payment.id);
     }
     event(payment.id, "confirmed", { status: result.status });
